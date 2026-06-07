@@ -1,0 +1,48 @@
+name: music_player_new
+description: "A new Flutter project."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.8
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  just_audio: ^0.10.5
+  just_audio_background: ^0.0.1-beta.17
+  on_audio_query: ^2.9.0
+  audio_video_progress_bar: ^2.0.3
+  rxdart: ^0.28.0
+  permission_handler: ^12.0.1
+  shared_preferences: ^2.5.4
+  audio_visualizer: ^1.1.0 
+  youtube_explode_dart: ^2.3.0 
+  youtube_player_iframe: ^6.0.0 # THE FINAL FIX
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.13.1
+  flutter_native_splash: ^2.4.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon.png
+    - assets/TrenchCrusade.png
+
+flutter_launcher_icons:
+  android: "ic_launcher"
+  ios: true
+  image_path: "assets/icon.png"
+  min_sdk_android: 21
+
+flutter_native_splash:
+  color: "#1A1A1A"
+  image: "assets/TrenchCrusade.png"
+  android_12:
+    color: "#1A1A1A"
+    image: "assets/TrenchCrusade.png"
