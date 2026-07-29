@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import '../services/audio_manager.dart';
+import '../theme/app_theme.dart';
 
 class Controls extends StatelessWidget {
   final AudioPlayer audioPlayer;
@@ -25,8 +26,8 @@ class Controls extends StatelessWidget {
               return IconButton(
                 iconSize: 28,
                 icon: Icon(
-                  Icons.shuffle,
-                  color: isShuffle ? Colors.deepPurpleAccent : Colors.white,
+                  Icons.shuffle_rounded,
+                  color: isShuffle ? AppTheme.accentPrimary : AppTheme.textPrimary,
                 ),
                 onPressed: manager.toggleShuffle,
               );
@@ -36,7 +37,7 @@ class Controls extends StatelessWidget {
           // 2. PREVIOUS
           IconButton(
             iconSize: 45,
-            icon: const Icon(Icons.skip_previous, color: Colors.white),
+            icon: const Icon(Icons.skip_previous_rounded, color: AppTheme.textPrimary),
             onPressed: manager.previous,
           ),
 
@@ -57,7 +58,7 @@ class Controls extends StatelessWidget {
                     width: 50,
                     height: 50,
                     child: CircularProgressIndicator(
-                      color: Colors.deepPurpleAccent,
+                      color: AppTheme.accentPrimary,
                       strokeWidth: 4,
                     ),
                   );
@@ -66,9 +67,9 @@ class Controls extends StatelessWidget {
                   onTap: playing ? audioPlayer.pause : audioPlayer.play,
                   child: Icon(
                     playing
-                        ? Icons.pause_circle_filled
-                        : Icons.play_circle_fill,
-                    color: Colors.white,
+                        ? Icons.pause_circle_rounded
+                        : Icons.play_circle_rounded,
+                    color: AppTheme.textPrimary,
                     size: 80,
                   ),
                 );
@@ -79,7 +80,7 @@ class Controls extends StatelessWidget {
           // 4. NEXT
           IconButton(
             iconSize: 45,
-            icon: const Icon(Icons.skip_next, color: Colors.white),
+            icon: const Icon(Icons.skip_next_rounded, color: AppTheme.textPrimary),
             onPressed: manager.next,
           ),
 
@@ -92,16 +93,16 @@ class Controls extends StatelessWidget {
               Color color;
               switch (loopMode) {
                 case LoopMode.off:
-                  icon = Icons.repeat;
-                  color = Colors.white;
+                  icon = Icons.repeat_rounded;
+                  color = AppTheme.textPrimary;
                   break;
                 case LoopMode.all:
-                  icon = Icons.repeat;
-                  color = Colors.deepPurpleAccent;
+                  icon = Icons.repeat_rounded;
+                  color = AppTheme.accentPrimary;
                   break;
                 case LoopMode.one:
-                  icon = Icons.repeat_one;
-                  color = Colors.deepPurpleAccent;
+                  icon = Icons.repeat_one_rounded;
+                  color = AppTheme.accentPrimary;
                   break;
               }
               return IconButton(

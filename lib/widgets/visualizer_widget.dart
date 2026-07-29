@@ -81,28 +81,30 @@ class _MusicVisualizerState extends State<MusicVisualizer>
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 40, // <-- CHANGED: Height reduced from 80 to 40
-      width: double.infinity,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, child) {
-          List<double> animatedAmplitudes = List.generate(barCount, (i) {
-            return lerpDouble(
-                  _currentAmplitudes[i],
-                  _targetAmplitudes[i],
-                  Curves.easeInOut.transform(_controller.value), 
-                ) ??
-                0.1;
-          });
+    return RepaintBoundary(
+      child: SizedBox(
+        height: 40, // <-- CHANGED: Height reduced from 80 to 40
+        width: double.infinity,
+        child: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, child) {
+            List<double> animatedAmplitudes = List.generate(barCount, (i) {
+              return lerpDouble(
+                    _currentAmplitudes[i],
+                    _targetAmplitudes[i],
+                    Curves.easeInOut.transform(_controller.value), 
+                  ) ??
+                  0.1;
+            });
 
-          return CustomPaint(
-            painter: VisualizerPainter(
-              amplitudes: animatedAmplitudes,
-              color: Colors.purpleAccent,
-            ),
-          );
-        },
+            return CustomPaint(
+              painter: VisualizerPainter(
+                amplitudes: animatedAmplitudes,
+                color: Colors.purpleAccent,
+              ),
+            );
+          },
+        ),
       ),
     );
   }

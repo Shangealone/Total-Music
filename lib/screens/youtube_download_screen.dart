@@ -1,228 +1,784 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:on_audio_query/on_audio_query.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
-import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new/return_code.dart';
+import 'package:audiotags/audiotags.dart';
+import 'package:http/http.dart' as http;
+import 'package:youtube_player_flutter/youtube_player_flutter.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import '../theme/app_theme.dart';
+import '../utils/responsive.dart';
+import '../services/audio_manager.dart';
+
+enum DownloadStatus { downloading, converting, completed, error }
+
+class DownloadTask {
+  final String title;
+  final String? artist;
+  String? filePath;
+  double downloadPercentage;
+  double downloadedMB;
+  double totalMB;
+  DownloadStatus status;
+  String? errorMessage;
+
+  DownloadTask({
+    required this.title,
+    this.artist,
+    this.filePath,
+    this.downloadPercentage = 0.0,
+    this.downloadedMB = 0.0,
+    this.totalMB = 0.0,
+    this.status = DownloadStatus.downloading,
+    this.errorMessage,
+  });
+}
+
+class DownloadProgressNotifier extends ValueNotifier<DownloadTask?> {
+  DownloadProgressNotifier(super.value);
+  void notify() => notifyListeners();
+}
+
+String getFriendlyErrorMessage(Object error) {
+  final errString = error.toString().toLowerCase();
+  if (errString.contains('socketexception') || errString.contains('network')) {
+    return 'Please check your internet connection and try again.';
+  } else if (errString.contains('requestlimitexceededexception') || errString.contains('rate limit')) {
+    return 'Too many requests. Please wait a moment or switch networks.';
+  } else if (errString.contains('fatalfailureexception') || errString.contains('403')) {
+    return 'This track is currently unavailable to download.';
+  }
+  return 'Something went wrong while downloading. Please try again later.';
+}
+
+void showErrorBanner(BuildContext context, Object error) {
+  final message = getFriendlyErrorMessage(error);
+
+  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Row(
+        children: [
+          const Icon(Icons.error_outline, color: Colors.white),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close, color: Colors.white, size: 20),
+            onPressed: () {
+              ScaffoldMessenger.of(context).hideCurrentSnackBar();
+            },
+          ),
+        ],
+      ),
+      backgroundColor: Colors.redAccent.shade700,
+      duration: const Duration(seconds: 10),
+      behavior: SnackBarBehavior.floating,
+      margin: const EdgeInsets.all(16),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    ),
+  );
+}
 
 class YoutubeDownloadScreen extends StatefulWidget {
-  const YoutubeDownloadScreen({super.key});
+  final VoidCallback? onDownloadComplete;
+
+  const YoutubeDownloadScreen({super.key, this.onDownloadComplete});
 
   @override
   State<YoutubeDownloadScreen> createState() => _YoutubeDownloadScreenState();
 }
 
-class _YoutubeDownloadScreenState extends State<YoutubeDownloadScreen> {
+class _YoutubeDownloadScreenState extends State<YoutubeDownloadScreen> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   final TextEditingController _searchController = TextEditingController();
   final YoutubeExplode _yt = YoutubeExplode();
-  YoutubePlayerController? _playerController;
-  
+
   // State Management
   List<Video> _searchResults = [];
   bool _isSearching = false;
-  Video? _selectedVideo;
-  
-  // Download State
-  bool _isDownloading = false;
-  String _statusMessage = "";
-  double _downloadProgress = 0.0;
+  int _currentTab = 0; // 0: Search, 1: Downloads
 
-  // 1. Search YouTube natively
+  // Download State
+  final DownloadProgressNotifier _progressNotifier = DownloadProgressNotifier(null);
+  DownloadTask? get _currentTask => _progressNotifier.value;
+  set _currentTask(DownloadTask? val) {
+    _progressNotifier.value = val;
+    _progressNotifier.notify();
+  }
+  final List<DownloadTask> _tasks = [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadExistingDownloads();
+    });
+  }
+
+  Future<void> _loadExistingDownloads() async {
+    try {
+      final appDir = await getApplicationDocumentsDirectory();
+      final dirPaths = [
+        '/storage/emulated/0/Download/Total Music',
+        '${appDir.path}/downloads',
+        '/storage/emulated/0/Download',
+      ];
+      final scannedTasks = await compute(_scanDownloadsInIsolate, dirPaths);
+      for (var task in scannedTasks) {
+        if (!_tasks.any((t) => t.filePath == task.filePath)) {
+          _tasks.add(task);
+        }
+      }
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
   Future<void> _performSearch() async {
     final query = _searchController.text.trim();
     if (query.isEmpty) return;
 
+    FocusScope.of(context).unfocus();
     setState(() {
       _isSearching = true;
       _searchResults = [];
-      _selectedVideo = null;
-      _statusMessage = "";
     });
 
     try {
-      // Fetch top 10 results from YouTube
       final results = await _yt.search.search(query);
-      
-      setState(() {
-        _searchResults = results.take(10).toList();
-        _isSearching = false;
-      });
+      if (mounted) {
+        setState(() {
+          _searchResults = results.take(15).toList();
+          _isSearching = false;
+        });
+      }
     } catch (e) {
-      setState(() {
-        _isSearching = false;
-        _statusMessage = "Error searching YouTube: $e";
-      });
+      if (mounted) {
+        setState(() {
+          _isSearching = false;
+        });
+        showErrorBanner(context, e);
+      }
     }
   }
 
-  // 2. Select a video from the list to preview
-  void _selectVideo(Video video) {
-    FocusScope.of(context).unfocus(); // Hide keyboard
-    
-    setState(() {
-      _selectedVideo = video;
-      _statusMessage = "Ready to download!";
-      _playerController = YoutubePlayerController.fromVideoId(
-        videoId: video.id.value,
-        autoPlay: false,
-        params: const YoutubePlayerParams(
-          showControls: true,
-          showFullscreenButton: true,
+  String _formatDuration(Duration? duration) {
+    if (duration == null) return "0:00";
+    final minutes = duration.inMinutes;
+    final seconds = (duration.inSeconds % 60).toString().padLeft(2, '0');
+    return "$minutes:$seconds";
+  }
+
+  void _showDownloadModal(BuildContext context, Video video) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppTheme.backgroundLight,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (context) {
+        StreamInfo? selectedStream;
+        StreamManifest? manifest;
+        bool isLoadingManifest = true;
+        String? errorMessage;
+
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            if (isLoadingManifest && manifest == null && errorMessage == null) {
+              print('--- DOWNLOAD DEBUG: Getting manifest... ---');
+              (() async {
+                try {
+                  final m = await _yt.videos.streamsClient.getManifest(video.id, ytClients: [YoutubeApiClient.androidVr]);
+                  if (context.mounted) {
+                    setModalState(() {
+                      manifest = m;
+                      isLoadingManifest = false;
+                      final mp4Audio = m.audioOnly.where((stream) => stream.container.name == 'mp4');
+                      if (mp4Audio.isNotEmpty) {
+                        selectedStream = mp4Audio.withHighestBitrate();
+                      } else if (m.audioOnly.isNotEmpty) {
+                        selectedStream = m.audioOnly.withHighestBitrate();
+                      } else if (m.muxed.isNotEmpty) {
+                        selectedStream = m.muxed.withHighestBitrate();
+                      }
+                    });
+                  }
+                } on RequestLimitExceededException catch (e) {
+                  print('--- DOWNLOAD DEBUG RATE LIMIT ERROR: $e ---');
+                  if (context.mounted) {
+                    setModalState(() {
+                      isLoadingManifest = false;
+                      errorMessage = getFriendlyErrorMessage(e);
+                    });
+                    showErrorBanner(context, e);
+                  }
+                } catch (e, stackTrace) {
+                  print('--- DOWNLOAD DEBUG ERROR: $e ---');
+                  print(stackTrace);
+                  if (context.mounted) {
+                    setModalState(() {
+                      isLoadingManifest = false;
+                      errorMessage = getFriendlyErrorMessage(e);
+                    });
+                    showErrorBanner(context, e);
+                  }
+                }
+              })();
+            }
+
+            return SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      "Download video as",
+                      style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 16),
+                    if (isLoadingManifest)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 40),
+                        child: Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary)),
+                      )
+                    else if (errorMessage != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 20),
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.error_outline, color: Colors.redAccent, size: 48),
+                              const SizedBox(height: 12),
+                              Text(
+                                errorMessage!,
+                                style: const TextStyle(color: Colors.redAccent, fontSize: 14),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    else ...[
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (manifest!.audioOnly.isNotEmpty) ...[
+                                const Text("Music", style: TextStyle(color: AppTheme.textSecondary, fontSize: 14, fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 8),
+                                ...(() {
+                                  final mp4Audio = manifest!.audioOnly.where((stream) => stream.container.name == 'mp4');
+                                  final sortedAudio = (mp4Audio.isNotEmpty ? mp4Audio : manifest!.audioOnly).toList()
+                                    ..sort((a, b) => a.size.totalBytes.compareTo(b.size.totalBytes));
+                                  final List<(String, AudioOnlyStreamInfo)> mappedOptions = [];
+                                  if (sortedAudio.length >= 2) {
+                                    mappedOptions.add(("Fast", sortedAudio.first));
+                                    mappedOptions.add(("Classic MP3", sortedAudio.last));
+                                  } else {
+                                    mappedOptions.add(("Classic MP3", sortedAudio.first));
+                                  }
+                                  return mappedOptions.map((option) {
+                                    final label = option.$1;
+                                    final stream = option.$2;
+                                    final isSelected = selectedStream == stream;
+                                    final sizeMb = (stream.size.totalBytes / (1024 * 1024)).toStringAsFixed(1);
+                                    return _buildStreamOptionTile(
+                                      icon: Icons.music_note_rounded,
+                                      label: label,
+                                      sizeMb: "${sizeMb}MB",
+                                      isSelected: isSelected,
+                                      onTap: () => setModalState(() => selectedStream = stream),
+                                    );
+                                  });
+                                })(),
+                                const SizedBox(height: 16),
+                              ],
+                              if (manifest!.muxed.isNotEmpty) ...[
+                                const Text("Video", style: TextStyle(color: AppTheme.textSecondary, fontSize: 14, fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 8),
+                                ...manifest!.muxed.map((stream) {
+                                  final isSelected = selectedStream == stream;
+                                  final sizeMb = (stream.size.totalBytes / (1024 * 1024)).toStringAsFixed(1);
+                                  final quality = stream.qualityLabel;
+                                  return _buildStreamOptionTile(
+                                    icon: Icons.play_circle_outline_rounded,
+                                    label: "Video ($quality)",
+                                    sizeMb: "${sizeMb}MB",
+                                    isSelected: isSelected,
+                                    onTap: () => setModalState(() => selectedStream = stream),
+                                  );
+                                }),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: selectedStream == null
+                              ? null
+                              : () {
+                                  Navigator.pop(context);
+                                  _downloadStream(video, selectedStream!);
+                                },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.accentPrimary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                          ),
+                          child: const Text("Download", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildStreamOptionTile({
+    required IconData icon,
+    required String label,
+    required String sizeMb,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+        child: Row(
+          children: [
+            Icon(icon, color: Colors.white70, size: 24),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500)),
+            ),
+            Text(sizeMb, style: const TextStyle(color: Colors.white54, fontSize: 13)),
+            const SizedBox(width: 16),
+            Icon(
+              isSelected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+              color: isSelected ? AppTheme.accentPrimary : Colors.white24,
+              size: 22,
+            ),
+          ],
         ),
-      );
-    });
+      ),
+    );
   }
 
-  // 3. Close preview and go back to search results
-  void _closePreview() {
-    _playerController?.close();
-    setState(() {
-      _selectedVideo = null;
-      _playerController = null;
-      _statusMessage = "";
-      _downloadProgress = 0.0;
-    });
-  }
+  Future<void> _downloadStream(Video video, StreamInfo streamInfo) async {
+    final storageStatus = await Permission.storage.request();
+    final manageStatus = await Permission.manageExternalStorage.request();
+    final isGranted = storageStatus.isGranted || manageStatus.isGranted;
 
-  // 4. Safely request permissions and download the MP3
-  Future<void> _downloadAudio() async {
-    if (_selectedVideo == null) return;
-
-    var status = await Permission.manageExternalStorage.status;
-    if (!status.isGranted) {
-      status = await Permission.manageExternalStorage.request();
-    }
-    if (!status.isGranted) {
-      status = await Permission.storage.request();
-    }
-
-    if (!status.isGranted) {
-      setState(() => _statusMessage = "Storage permission denied.");
+    if (!isGranted) {
+      if (mounted) {
+        setState(() {
+          _currentTask = DownloadTask(
+            title: video.title,
+            artist: video.author,
+            status: DownloadStatus.error,
+            errorMessage: "Storage permission denied.",
+          );
+        });
+      }
       return;
     }
 
-    setState(() {
-      _isDownloading = true;
-      _statusMessage = "Connecting to audio stream...";
-      _downloadProgress = 0.0;
-    });
+    final totalBytes = streamInfo.size.totalBytes;
+    final totalMBVal = totalBytes / (1024 * 1024);
+    final task = DownloadTask(
+      title: video.title,
+      artist: video.author,
+      totalMB: totalMBVal,
+      status: DownloadStatus.downloading,
+    );
 
+    if (mounted) {
+      setState(() {
+        _currentTask = task;
+        if (!_tasks.any((t) => t.title == task.title && t.status == DownloadStatus.downloading)) {
+          _tasks.insert(0, task);
+        }
+      });
+    }
+
+    File? rawFile;
     try {
-      _playerController?.pauseVideo();
-
-      final manifest = await _yt.videos.streamsClient.getManifest(_selectedVideo!.id);
-      final audioStreamInfo = manifest.audioOnly.withHighestBitrate();
-
-      final cleanTitle = _selectedVideo!.title.replaceAll(RegExp(r'[^\w\s\-.]'), '');
-      final Directory downloadDir = Directory('/storage/emulated/0/Download');
-      
-      if (!await downloadDir.exists()) {
-        await downloadDir.create(recursive: true);
+      print('--- DOWNLOAD DEBUG: Starting task for ${video.title} ---');
+      final totalMusicDir = Directory('/storage/emulated/0/Download/Total Music');
+      if (!await totalMusicDir.exists()) {
+        await totalMusicDir.create(recursive: true);
       }
-      
-      final File file = File('${downloadDir.path}/$cleanTitle.mp3');
-      if (await file.exists()) {
-        await file.delete(); 
-      }
+      final saveDir = totalMusicDir;
+      final tempDir = await getTemporaryDirectory();
+      final rawExt = streamInfo.container.name.toLowerCase();
+      final cleanTitle = video.title.replaceAll(RegExp(r'[^\w\s\-.]'), '').trim();
+      final String safeTitle = cleanTitle.isNotEmpty ? cleanTitle : "downloaded_media";
+      final String rawTempPath = '${tempDir.path}/${DateTime.now().millisecondsSinceEpoch}.tmp';
+      rawFile = File(rawTempPath);
+      if (await rawFile.exists()) await rawFile.delete();
 
-      final stream = _yt.videos.streamsClient.get(audioStreamInfo);
-      final fileStream = file.openWrite(mode: FileMode.write);
-
+      print('--- DOWNLOAD DEBUG: Manifest fetched. Getting stream using internal client with timeout... ---');
+      final stream = _yt.videos.streamsClient.get(streamInfo).timeout(
+        const Duration(seconds: 15),
+        onTimeout: (sink) => sink.addError(Exception("Stream connection timed out after 15 seconds without receiving data.")),
+      );
+      print('--- DOWNLOAD DEBUG: Stream obtained. Opening file at $rawTempPath... ---');
+      final IOSink sink = rawFile.openWrite(mode: FileMode.write);
       int downloadedBytes = 0;
-      final totalBytes = audioStreamInfo.size.totalBytes;
 
-      await for (final data in stream) {
-        downloadedBytes += data.length;
-        fileStream.add(data);
-        
+      try {
+        await for (final chunk in stream) {
+          sink.add(chunk);
+          downloadedBytes += chunk.length;
+          if (mounted) {
+            task.downloadedMB = downloadedBytes / (1024 * 1024);
+            task.totalMB = totalMBVal;
+            task.downloadPercentage = totalBytes > 0 ? (downloadedBytes / totalBytes) : 0.0;
+            _progressNotifier.notify();
+          }
+        }
+      } catch (e) {
+        if (await rawFile.exists()) await rawFile.delete();
+        throw Exception("Stream download failed or disconnected: $e");
+      } finally {
+        await sink.flush();
+        await sink.close();
+      }
+
+      if (!await rawFile.exists() || await rawFile.length() == 0) {
+        if (await rawFile.exists()) await rawFile.delete();
+        throw Exception("Downloaded raw file is empty or missing.");
+      }
+
+      if (mounted) {
         setState(() {
-          _downloadProgress = downloadedBytes / totalBytes;
-          _statusMessage = "Downloading Audio: ${(_downloadProgress * 100).toStringAsFixed(0)}%";
+          task.status = DownloadStatus.converting;
+          _currentTask = task;
         });
       }
 
-      await fileStream.flush();
-      await fileStream.close();
+      final String targetExt = streamInfo is AudioOnlyStreamInfo ? 'm4a' : 'mp4';
+      Directory destDir = saveDir;
+      final String targetPath = '${destDir.path}/$safeTitle.$targetExt';
+      final File targetFile = File(targetPath);
+      if (await targetFile.exists()) await targetFile.delete();
 
-      setState(() {
-        _isDownloading = false;
-        _statusMessage = "Success! Saved '$cleanTitle.mp3' to Downloads.";
-      });
-      
+      final metaTitle = video.title.replaceAll('"', '').replaceAll("'", "");
+      final metaArtist = video.author.replaceAll('"', '').replaceAll("'", "");
+      final command = streamInfo is AudioOnlyStreamInfo
+          ? '-y -i "$rawTempPath" -vn -b:a 192k -metadata title="$metaTitle" -metadata artist="$metaArtist" "$targetPath"'
+          : '-y -i "$rawTempPath" -metadata title="$metaTitle" -metadata artist="$metaArtist" "$targetPath"';
+
+      final session = await FFmpegKit.execute(command);
+      final returnCode = await session.getReturnCode();
+
+      bool conversionSuccess = false;
+      if (ReturnCode.isSuccess(returnCode)) {
+        if (await targetFile.exists() && await targetFile.length() > 0) {
+          conversionSuccess = true;
+        } else {
+          debugPrint("FFmpeg returned success but target file is missing or 0 bytes.");
+        }
+      }
+
+      if (conversionSuccess) {
+        if (await rawFile.exists()) await rawFile.delete();
+        try {
+          await _embedThumbnail(video, targetPath);
+        } catch (_) {}
+        try {
+          await OnAudioQuery().scanMedia(targetPath);
+        } catch (_) {}
+
+        if (mounted) {
+          setState(() {
+            task.status = DownloadStatus.completed;
+            task.filePath = targetPath;
+            task.downloadedMB = targetFile.statSync().size / (1024 * 1024);
+            task.totalMB = task.downloadedMB;
+            _currentTask = task;
+          });
+        }
+        widget.onDownloadComplete?.call();
+      } else {
+        debugPrint("FFmpeg conversion failed or invalid output, falling back to raw file copy.");
+        if (await targetFile.exists()) await targetFile.delete();
+        final String fallbackExt = (streamInfo is AudioOnlyStreamInfo && rawExt == 'mp4') ? 'm4a' : rawExt;
+        final String fallbackPath = '${destDir.path}/$safeTitle.$fallbackExt';
+        final File fallbackFile = File(fallbackPath);
+        if (await fallbackFile.exists()) await fallbackFile.delete();
+        await rawFile.copy(fallbackPath);
+
+        if (!await fallbackFile.exists() || await fallbackFile.length() == 0) {
+          if (await fallbackFile.exists()) await fallbackFile.delete();
+          throw Exception("Failed to save valid file bytes to disk.");
+        }
+
+        try {
+          await _embedThumbnail(video, fallbackPath);
+        } catch (_) {}
+        try {
+          await OnAudioQuery().scanMedia(fallbackPath);
+        } catch (_) {}
+        if (await rawFile.exists()) await rawFile.delete();
+
+        if (mounted) {
+          setState(() {
+            task.status = DownloadStatus.completed;
+            task.filePath = fallbackPath;
+            task.downloadedMB = fallbackFile.statSync().size / (1024 * 1024);
+            task.totalMB = task.downloadedMB;
+            _currentTask = task;
+          });
+        }
+        widget.onDownloadComplete?.call();
+      }
+    } catch (e, stackTrace) {
+      print('--- DOWNLOAD DEBUG ERROR: $e ---');
+      print(stackTrace);
+      if (rawFile != null && await rawFile.exists()) {
+        try {
+          await rawFile.delete();
+        } catch (_) {}
+      }
+      if (mounted) {
+        setState(() {
+          task.status = DownloadStatus.error;
+          task.errorMessage = getFriendlyErrorMessage(e);
+          _currentTask = task;
+        });
+        showErrorBanner(context, e);
+      }
+    }
+  }
+
+  Future<void> _embedThumbnail(Video video, String filePath) async {
+    try {
+      if (!filePath.toLowerCase().endsWith('.mp3') && !filePath.toLowerCase().endsWith('.m4a')) return;
+      final thumbnailUrl = video.thumbnails.highResUrl.toString();
+      final imageResponse = await http.get(Uri.parse(thumbnailUrl));
+      Tag tag = Tag(
+        title: video.title,
+        trackArtist: video.author,
+        pictures: [
+          Picture(
+            bytes: imageResponse.bodyBytes,
+            mimeType: MimeType.jpeg,
+            pictureType: PictureType.other
+          )
+        ]
+      );
+      await AudioTags.write(filePath, tag);
     } catch (e) {
-      setState(() {
-        _isDownloading = false;
-        _statusMessage = "Error downloading: Make sure you have an active internet connection.";
-        debugPrint(e.toString());
-      });
+      debugPrint("Error embedding thumbnail: $e");
     }
   }
 
   @override
   void dispose() {
-    _playerController?.close();
     _yt.close();
     _searchController.dispose();
+    _progressNotifier.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Column(
         children: [
-          // HEADER & SEARCH BAR
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  "YT Browser",
-                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.white),
-                ),
-                const SizedBox(height: 16),
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _searchController,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: InputDecoration(
-                          hintText: "Search for a song or artist...",
-                          hintStyle: const TextStyle(color: Colors.white30),
-                          filled: true,
-                          fillColor: Colors.white.withOpacity(0.05),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide.none,
+                    Flexible(
+                      child: Text(
+                        "YT Browser",
+                        style: AppTheme.textTheme.displayMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(20),
                           ),
-                          prefixIcon: const Icon(Icons.search, color: Colors.deepPurpleAccent),
+                          padding: const EdgeInsets.all(4),
+                          child: Row(
+                            children: [
+                              _buildTabButton("Search", 0),
+                              _buildTabButton("Downloads (${_tasks.length})", 1),
+                            ],
+                          ),
                         ),
-                        onSubmitted: (_) => _performSearch(),
                       ),
                     ),
                   ],
                 ),
+                if (_currentTab == 0) ...[
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _searchController,
+                          style: AppTheme.textTheme.titleMedium,
+                          decoration: InputDecoration(
+                            hintText: "Search for music or videos...",
+                            hintStyle: AppTheme.textTheme.titleMedium?.copyWith(color: AppTheme.textMuted),
+                            filled: true,
+                            fillColor: Colors.white.withValues(alpha: 0.05),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide.none,
+                            ),
+                            prefixIcon: const Icon(Icons.search_rounded, color: AppTheme.accentPrimary),
+                          ),
+                          onSubmitted: (_) => _performSearch(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
-
-          // MAIN CONTENT AREA
           Expanded(
-            child: _selectedVideo != null 
-                ? _buildPlayerView() 
-                : _buildSearchResults(),
+            child: _currentTab == 0 ? _buildSearchResults() : _buildDownloadsList(),
+          ),
+          ValueListenableBuilder<DownloadTask?>(
+            valueListenable: _progressNotifier,
+            builder: (context, currentTask, _) {
+              if (currentTask == null) return const SizedBox.shrink();
+              return Container(
+                padding: const EdgeInsets.all(16),
+                decoration: const BoxDecoration(
+                  color: AppTheme.backgroundLight,
+                  border: Border(top: BorderSide(color: Colors.white12)),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          currentTask.status == DownloadStatus.downloading
+                              ? Icons.downloading_rounded
+                              : (currentTask.status == DownloadStatus.converting
+                                  ? Icons.autorenew_rounded
+                                  : (currentTask.status == DownloadStatus.completed
+                                      ? Icons.check_circle_rounded
+                                      : Icons.error_outline_rounded)),
+                          color: currentTask.status == DownloadStatus.completed
+                              ? Colors.green
+                              : (currentTask.status == DownloadStatus.error ? Colors.redAccent : const Color(0xFFFFD600)),
+                          size: 28,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                currentTask.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                currentTask.status == DownloadStatus.downloading
+                                    ? "Downloading: ${currentTask.downloadedMB.toStringAsFixed(1)} MB / ${currentTask.totalMB.toStringAsFixed(1)} MB (${(currentTask.downloadPercentage * 100).toStringAsFixed(0)}%)"
+                                    : (currentTask.status == DownloadStatus.converting
+                                        ? "Converting to standard format (FFmpeg)..."
+                                        : (currentTask.status == DownloadStatus.completed
+                                            ? "Download & conversion completed!"
+                                            : (currentTask.errorMessage ?? "Download error"))),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: currentTask.status == DownloadStatus.completed
+                                      ? Colors.greenAccent
+                                      : (currentTask.status == DownloadStatus.error ? Colors.redAccent : Colors.white70),
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (currentTask.status == DownloadStatus.completed || currentTask.status == DownloadStatus.error)
+                          IconButton(
+                            icon: const Icon(Icons.close, color: Colors.white54, size: 20),
+                            onPressed: () => _currentTask = null,
+                          ),
+                      ],
+                    ),
+                    if (currentTask.status == DownloadStatus.downloading || currentTask.status == DownloadStatus.converting) ...[
+                      const SizedBox(height: 12),
+                      LinearProgressIndicator(
+                        value: currentTask.status == DownloadStatus.converting ? null : currentTask.downloadPercentage,
+                        color: const Color(0xFFFFD600),
+                        backgroundColor: Colors.white12,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
           ),
         ],
       ),
     );
   }
 
-  // --- VIEW 1: SEARCH RESULTS LIST ---
   Widget _buildSearchResults() {
     if (_isSearching) {
-      return const Center(child: CircularProgressIndicator(color: Colors.deepPurpleAccent));
+      return const Center(child: CircularProgressIndicator(color: AppTheme.accentPrimary));
     }
 
     if (_searchResults.isEmpty) {
@@ -230,65 +786,86 @@ class _YoutubeDownloadScreenState extends State<YoutubeDownloadScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.youtube_searched_for, size: 64, color: Colors.white.withOpacity(0.2)),
+            Icon(Icons.youtube_searched_for_rounded, size: 64, color: Colors.white.withValues(alpha: 0.2)),
             const SizedBox(height: 16),
-            Text("Search YouTube to download MP3s", style: TextStyle(color: Colors.white.withOpacity(0.5))),
+            Text("Search YouTube to download Music & Videos", style: TextStyle(color: Colors.white.withValues(alpha: 0.5))),
           ],
         ),
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+    return GridView.builder(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: Responsive.getGridCrossAxisCount(context, mobile: 1, tablet: 2, desktop: 2),
+        mainAxisExtent: 110,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       itemCount: _searchResults.length,
       itemBuilder: (context, index) {
         final video = _searchResults[index];
         return GestureDetector(
-          onTap: () => _selectVideo(video),
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.05),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                // Thumbnail
-                ClipRRect(
-                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(12)),
-                  child: Image.network(
-                    video.thumbnails.mediumResUrl,
-                    width: 120,
-                    height: 90,
-                    fit: BoxFit.cover,
+          onTap: () => showDialog(context: context, builder: (_) => VideoPreviewDialog(videoId: video.id.value)),
+          child: AppTheme.buildGlassContainer(
+            margin: const EdgeInsets.only(bottom: 12),
+            borderRadius: 16,
+            opacity: 0.05,
+            child: Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: Row(
+                children: [
+                  Stack(
+                    alignment: Alignment.bottomRight,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: CachedNetworkImage(
+                          imageUrl: video.thumbnails.mediumResUrl,
+                          width: 130,
+                          height: 85,
+                          memCacheWidth: 200,
+                          fit: BoxFit.cover,
+                          errorWidget: (context, url, error) => Container(width: 130, height: 85, color: Colors.white10, child: const Icon(Icons.video_library, color: Colors.white54)),
+                        ),
+                      ),
+                      Container(
+                        margin: const EdgeInsets.all(4),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(6)),
+                        child: Text(
+                          _formatDuration(video.duration),
+                          style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 12),
-                // Details
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.all(8.0),
+                  const SizedBox(width: 12),
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
                           video.title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                          style: AppTheme.textTheme.titleMedium?.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           video.author,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white54, fontSize: 12),
+                          style: AppTheme.textTheme.bodyMedium?.copyWith(color: AppTheme.textSecondary, fontSize: 13),
                         ),
                       ],
                     ),
                   ),
-                ),
-              ],
+                  IconButton(
+                    icon: const Icon(Icons.file_download_outlined, color: AppTheme.accentPrimary, size: 28),
+                    onPressed: () => _showDownloadModal(context, video),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -296,85 +873,267 @@ class _YoutubeDownloadScreenState extends State<YoutubeDownloadScreen> {
     );
   }
 
-  // --- VIEW 2: PLAYER & DOWNLOADER ---
-  Widget _buildPlayerView() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Back Button
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _isDownloading ? null : _closePreview,
-              icon: const Icon(Icons.arrow_back, color: Colors.white),
-              label: const Text("Back to Results", style: TextStyle(color: Colors.white)),
-            ),
+  Widget _buildTabButton(String label, int index) {
+    final isSelected = _currentTab == index;
+    return GestureDetector(
+      onTap: () {
+        if (mounted) setState(() => _currentTab = index);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(
+          color: isSelected ? AppTheme.accentPrimary : Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Text(
+          label,
+          style: AppTheme.textTheme.labelMedium?.copyWith(
+            color: isSelected ? Colors.white : AppTheme.textSecondary,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
           ),
-          const SizedBox(height: 10),
+        ),
+      ),
+    );
+  }
 
-          // Modern Player
-          if (_playerController != null)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: YoutubePlayer(
-                controller: _playerController!,
-                aspectRatio: 16 / 9,
-              ),
-            ),
-          const SizedBox(height: 20),
-
-          // Video Title
-          Text(
-            _selectedVideo!.title,
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
-          ),
-          const SizedBox(height: 20),
-          
-          // Download Button
-          ElevatedButton.icon(
-            onPressed: _isDownloading ? null : _downloadAudio,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.deepPurpleAccent,
-              disabledBackgroundColor: Colors.deepPurpleAccent.withOpacity(0.3),
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            icon: _isDownloading 
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                : const Icon(Icons.download, color: Colors.white),
-            label: Text(
-              _isDownloading ? "Extracting..." : "Download MP3", 
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)
-            ),
-          ),
-          const SizedBox(height: 20),
-          
-          // Status Tracker
-          if (_statusMessage.isNotEmpty) ...[
-            Text(
-              _statusMessage,
-              style: TextStyle(
-                color: _statusMessage.contains("Error") || _statusMessage.contains("denied") 
-                    ? Colors.redAccent 
-                    : Colors.grey[400], 
-                fontSize: 14
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 12),
+  Widget _buildDownloadsList() {
+    if (_tasks.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.download_done_rounded, size: 64, color: AppTheme.textMuted.withValues(alpha: 0.3)),
+            const SizedBox(height: 16),
+            Text("No downloads yet", style: AppTheme.textTheme.titleMedium?.copyWith(color: AppTheme.textMuted)),
           ],
-          
-          if (_isDownloading && _downloadProgress > 0)
-            LinearProgressIndicator(
-              value: _downloadProgress,
-              color: Colors.deepPurpleAccent,
-              backgroundColor: Colors.white.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(4),
-            ),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      itemCount: _tasks.length,
+      itemBuilder: (context, index) {
+        final task = _tasks[index];
+        final isCompleted = task.status == DownloadStatus.completed;
+        final isDownloading = task.status == DownloadStatus.downloading;
+        final isConverting = task.status == DownloadStatus.converting;
+        final isError = task.status == DownloadStatus.error;
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: AppTheme.accentPrimary.withValues(alpha: 0.2),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  isCompleted ? Icons.music_note_rounded : (isError ? Icons.error_outline_rounded : Icons.downloading_rounded),
+                  color: isCompleted ? AppTheme.accentPrimary : (isError ? Colors.redAccent : const Color(0xFFFFD600)),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      task.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    if (isError) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        task.errorMessage ?? "Download error",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.textTheme.bodySmall?.copyWith(color: Colors.redAccent),
+                      ),
+                    ] else ...[
+                      Text(
+                        (() {
+                          final sizeStr = task.totalMB > 0
+                              ? "${task.downloadedMB.toStringAsFixed(1)} MB${!isCompleted ? ' / ${task.totalMB.toStringAsFixed(1)} MB' : ''}"
+                              : "";
+                          final statusStr = isCompleted
+                              ? "Completed"
+                              : (isConverting
+                                  ? "Converting..."
+                                  : "${(task.downloadPercentage * 100).toStringAsFixed(0)}%");
+                          return sizeStr.isNotEmpty ? "$sizeStr • $statusStr" : statusStr;
+                        })(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.textTheme.bodySmall?.copyWith(
+                          color: isCompleted ? Colors.greenAccent : (isConverting || isDownloading ? const Color(0xFFFFD600) : AppTheme.textMuted),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                    if (isDownloading || isConverting) ...[
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: isDownloading ? task.downloadPercentage : null,
+                          backgroundColor: Colors.white12,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            isConverting ? const Color(0xFFFFD600) : AppTheme.accentPrimary,
+                          ),
+                          minHeight: 4,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (isCompleted)
+                IconButton(
+                  icon: const Icon(Icons.play_circle_fill_rounded, color: AppTheme.accentPrimary, size: 36),
+                  onPressed: () => _playDownloadedTrack(task),
+                ),
+              IconButton(
+                icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 24),
+                onPressed: () => _deleteDownloadedTrack(task),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _playDownloadedTrack(DownloadTask task) {
+    if (task.filePath == null || !File(task.filePath!).existsSync()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("File not found on device"), backgroundColor: Colors.redAccent),
+      );
+      return;
+    }
+    final song = AudioManager().createSongModelFromPath(
+      task.filePath!,
+      title: task.title,
+      artist: task.artist,
+    );
+    AudioManager().playSongList([song], 0);
+  }
+
+  void _deleteDownloadedTrack(DownloadTask task) async {
+    if (task.filePath != null) {
+      final file = File(task.filePath!);
+      if (await file.exists()) {
+        try {
+          await file.delete();
+        } catch (_) {}
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _tasks.remove(task);
+        if (_currentTask == task) _currentTask = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Deleted: ${task.title}"), backgroundColor: Colors.redAccent),
+      );
+    }
+  }
+}
+
+class VideoPreviewDialog extends StatefulWidget {
+  final String videoId;
+  const VideoPreviewDialog({super.key, required this.videoId});
+
+  @override
+  State<VideoPreviewDialog> createState() => _VideoPreviewDialogState();
+}
+
+class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
+  late YoutubePlayerController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = YoutubePlayerController(
+      initialVideoId: widget.videoId,
+      flags: const YoutubePlayerFlags(autoPlay: true, mute: false),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.black,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          YoutubePlayer(controller: _controller, showVideoProgressIndicator: true),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close', style: TextStyle(color: Colors.purpleAccent)),
+          )
         ],
       ),
     );
   }
+}
+
+Future<List<DownloadTask>> _scanDownloadsInIsolate(List<String> dirPaths) async {
+  final List<DownloadTask> results = [];
+  for (var dirPath in dirPaths) {
+    final destDir = Directory(dirPath);
+    if (await destDir.exists()) {
+      final files = destDir.listSync();
+      for (var file in files) {
+        if (file is File && (file.path.endsWith('.mp3') || file.path.endsWith('.m4a') || file.path.endsWith('.mp4')) && !file.path.contains('_raw') && !file.path.endsWith('.tmp') && file.statSync().size > 0) {
+          final stat = file.statSync();
+          final sizeMB = stat.size / (1024 * 1024);
+          final fileName = file.path.split('/').last;
+          String title = fileName.replaceAll(RegExp(r'\.(mp3|m4a|mp4)$'), '');
+          String? artist;
+          try {
+            final tag = await AudioTags.read(file.path);
+            if (tag != null) {
+              if (tag.title != null && tag.title!.isNotEmpty) {
+                title = tag.title!;
+              }
+              if (tag.trackArtist != null && tag.trackArtist!.isNotEmpty) {
+                artist = tag.trackArtist;
+              }
+            }
+          } catch (_) {}
+          results.add(DownloadTask(
+            title: title,
+            artist: artist,
+            filePath: file.path,
+            downloadedMB: sizeMB,
+            totalMB: sizeMB,
+            downloadPercentage: 1.0,
+            status: DownloadStatus.completed,
+          ));
+        }
+      }
+    }
+  }
+  return results;
 }

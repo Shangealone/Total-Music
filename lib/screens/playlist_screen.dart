@@ -15,7 +15,9 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
   @override
   void initState() {
     super.initState();
-    _loadPlaylists();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadPlaylists();
+    });
   }
 
   Future<void> _loadPlaylists() async {
@@ -118,14 +120,14 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
           style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
         ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
       ),
       floatingActionButton: FloatingActionButton(
         backgroundColor: Colors.deepPurpleAccent,
         onPressed: _showCreateDialog,
-        child: const Icon(Icons.add, color: Colors.white),
+        child: const Icon(Icons.add_rounded, color: Colors.white),
       ),
       body: Container(
         decoration: const BoxDecoration(
@@ -143,6 +145,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                 ),
               )
             : ListView.builder(
+                itemExtent: 75.0,
                 padding: const EdgeInsets.only(top: 100),
                 itemCount: _playlists.length,
                 itemBuilder: (context, index) {
@@ -156,7 +159,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.05),
+                      color: Colors.white.withValues(alpha: 0.05),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: ListTile(
@@ -164,11 +167,11 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                         width: 45,
                         height: 45,
                         decoration: BoxDecoration(
-                          color: Colors.deepPurpleAccent.withOpacity(0.3),
+                          color: Colors.deepPurpleAccent.withValues(alpha: 0.3),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: const Icon(
-                          Icons.playlist_play,
+                          Icons.playlist_play_rounded,
                           color: Colors.white,
                         ),
                       ),
@@ -187,7 +190,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                       // --- NEW: DELETE BUTTON ---
                       trailing: IconButton(
                         icon: const Icon(
-                          Icons.delete_outline,
+                          Icons.delete_rounded,
                           color: Colors.white54,
                         ),
                         onPressed: () => _confirmDelete(name),

@@ -8,6 +8,9 @@ import '../services/playlist_service.dart';
 import '../models/position_data.dart';
 import '../widgets/controls.dart';
 import '../widgets/visualizer_widget.dart'; 
+import '../theme/app_theme.dart';
+import '../utils/responsive.dart';
+import 'dart:ui';
 
 class NowPlayingScreen extends StatefulWidget {
   final SongModel? songToPlay;
@@ -69,7 +72,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(
-            Icons.keyboard_arrow_down,
+            Icons.keyboard_arrow_down_rounded,
             color: Colors.white,
             size: 30,
           ),
@@ -78,7 +81,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         actions: [
           IconButton(
             icon: Icon(
-              _isFavorite ? Icons.favorite : Icons.favorite_border,
+              _isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
               color: _isFavorite ? Colors.deepPurpleAccent : Colors.white,
               size: 28,
             ),
@@ -92,57 +95,77 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           const SizedBox(width: 16),
         ],
       ),
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF300040), Color(0xFF000000)],
-          ),
-        ),
-        child: ValueListenableBuilder<SongModel?>(
-          valueListenable: AudioManager().currentSongNotifier,
-          builder: (context, playingSong, child) {
-            final displaySong = playingSong ?? widget.songToPlay;
-            if (displaySong == null) return const SizedBox.shrink();
-
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 25.0),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const SizedBox(height: 30),
-
-                  // --- THE VISUALIZER ---
-                  StreamBuilder<bool>(
-                    stream: _audioPlayer.playingStream,
-                    builder: (context, snapshot) {
-                      final isPlaying = snapshot.data ?? false;
-                      return MusicVisualizer(isPlaying: isPlaying);
-                    },
+      body: Stack(
+        children: [
+          // Dynamic Blurred Background
+          Positioned.fill(
+            child: ValueListenableBuilder<SongModel?>(
+              valueListenable: AudioManager().currentSongNotifier,
+              builder: (context, song, child) {
+                final displaySong = song ?? widget.songToPlay;
+                if (displaySong == null) return Container(decoration: const BoxDecoration(gradient: AppTheme.primaryGradient));
+                
+                return RepaintBoundary(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      QueryArtworkWidget(
+                        id: displaySong.id,
+                        type: ArtworkType.AUDIO,
+                        artworkFit: BoxFit.cover,
+                        size: 1000,
+                        quality: 100,
+                        nullArtworkWidget: Container(decoration: const BoxDecoration(gradient: AppTheme.primaryGradient)),
+                      ),
+                      BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 40.0, sigmaY: 40.0),
+                        child: Container(
+                          color: AppTheme.backgroundDark.withValues(alpha: 0.6), // Darken the blur
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 15),
+                );
+              },
+            ),
+          ),
+          
+          // Main Content
+          SafeArea(
+            child: ValueListenableBuilder<SongModel?>(
+              valueListenable: AudioManager().currentSongNotifier,
+              builder: (context, playingSong, child) {
+                final displaySong = playingSong ?? widget.songToPlay;
+                if (displaySong == null) return const SizedBox.shrink();
 
-                  // --- ALBUM ARTWORK ---
-                  Hero(
+                // --- THE VISUALIZER ---
+                final visualizer = StreamBuilder<bool>(
+                  stream: _audioPlayer.playingStream,
+                  builder: (context, snapshot) {
+                    final isPlaying = snapshot.data ?? false;
+                    return MusicVisualizer(isPlaying: isPlaying);
+                  },
+                );
+
+                // --- ALBUM ARTWORK ---
+                final albumArt = RepaintBoundary(
+                  child: Hero(
                     tag: 'artwork_${displaySong.id}',
                     child: AspectRatio(
                       aspectRatio: 1, 
                       child: Container(
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(30),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withOpacity(0.5),
-                              blurRadius: 30,
-                              offset: const Offset(0, 15),
+                              color: Colors.black.withValues(alpha: 0.6),
+                              blurRadius: 40,
+                              offset: const Offset(0, 20),
                             ),
                           ],
                         ),
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(30),
                           child: QueryArtworkWidget(
                             id: displaySong.id,
                             type: ArtworkType.AUDIO,
@@ -152,9 +175,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                             artworkFit: BoxFit.cover,
                             keepOldArtwork: true,
                             nullArtworkWidget: Container(
-                              color: Colors.white.withOpacity(0.1),
+                              color: AppTheme.backgroundLight.withValues(alpha: 0.5),
                               child: const Icon(
-                                Icons.music_note,
+                                Icons.music_note_rounded,
                                 size: 120,
                                 color: Colors.white54,
                               ),
@@ -164,18 +187,15 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 40),
+                );
 
-                  // --- TITLE & ARTIST ---
-                  Column(
+                // --- TITLE & ARTIST ---
+                final titleArtist = RepaintBoundary(
+                  child: Column(
                     children: [
                       Text(
                         displaySong.title,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 26,
-                          fontWeight: FontWeight.bold,
-                        ),
+                        style: AppTheme.textTheme.displayMedium?.copyWith(fontSize: 26),
                         textAlign: TextAlign.center,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -183,52 +203,105 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       const SizedBox(height: 8),
                       Text(
                         displaySong.artist ?? "Unknown Artist",
-                        style: TextStyle(
-                          color: Colors.grey[400],
-                          fontSize: 18,
-                          fontWeight: FontWeight.w500,
-                        ),
+                        style: AppTheme.textTheme.titleMedium?.copyWith(color: AppTheme.textSecondary),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 30),
+                );
 
-                  // --- PROGRESS BAR ---
-                  StreamBuilder<PositionData>(
-                    stream: _positionDataStream,
-                    builder: (context, snapshot) {
-                      final positionData = snapshot.data;
-                      return ProgressBar(
-                        progress: positionData?.position ?? Duration.zero,
-                        buffered: positionData?.bufferedPosition ?? Duration.zero,
-                        total: positionData?.duration ?? Duration.zero,
-                        progressBarColor: Colors.deepPurpleAccent,
-                        baseBarColor: Colors.white.withOpacity(0.1),
-                        bufferedBarColor: Colors.white.withOpacity(0.1),
-                        thumbColor: Colors.white,
-                        barHeight: 4.0,
-                        thumbRadius: 6.0,
-                        timeLabelTextStyle: const TextStyle(
-                          color: Colors.white70,
-                          fontWeight: FontWeight.w500,
+                // --- PROGRESS BAR ---
+                final progressBar = StreamBuilder<PositionData>(
+                  stream: _positionDataStream,
+                  builder: (context, snapshot) {
+                    final positionData = snapshot.data;
+                    return ProgressBar(
+                      progress: positionData?.position ?? Duration.zero,
+                      buffered: positionData?.bufferedPosition ?? Duration.zero,
+                      total: positionData?.duration ?? Duration.zero,
+                      progressBarColor: AppTheme.accentPrimary,
+                      baseBarColor: Colors.white.withValues(alpha: 0.2),
+                      bufferedBarColor: Colors.white.withValues(alpha: 0.2),
+                      thumbColor: Colors.white,
+                      barHeight: 5.0,
+                      thumbRadius: 7.0,
+                      timeLabelTextStyle: AppTheme.textTheme.labelLarge?.copyWith(color: AppTheme.textSecondary),
+                      onSeek: _audioPlayer.seek,
+                    );
+                  },
+                );
+
+                // --- PLAYBACK CONTROLS ---
+                final controls = Controls(audioPlayer: _audioPlayer);
+
+                return Responsive(
+                  mobile: LayoutBuilder(
+                    builder: (context, constraints) {
+                      return SingleChildScrollView(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 25.0),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const SizedBox(height: 30),
+                                visualizer,
+                                const SizedBox(height: 15),
+                                albumArt,
+                                const SizedBox(height: 40),
+                                titleArtist,
+                                const SizedBox(height: 30),
+                                progressBar,
+                                const SizedBox(height: 10),
+                                controls,
+                                const SizedBox(height: 20),
+                              ],
+                            ),
+                          ),
                         ),
-                        onSeek: _audioPlayer.seek,
                       );
                     },
                   ),
-                  const SizedBox(height: 10),
-                  
-                  // --- PLAYBACK CONTROLS ---
-                  Controls(audioPlayer: _audioPlayer),
-                  
-                  const SizedBox(height: 20),
-                ],
-              ),
-            );
-          },
-        ),
+                  tablet: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 40.0),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          flex: 4,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 400),
+                            child: albumArt,
+                          ),
+                        ),
+                        const SizedBox(width: 40),
+                        Expanded(
+                          flex: 6,
+                          child: SingleChildScrollView(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                visualizer,
+                                const SizedBox(height: 30),
+                                titleArtist,
+                                const SizedBox(height: 40),
+                                progressBar,
+                                const SizedBox(height: 20),
+                                controls,
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -253,7 +326,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       color: Colors.white)),
               const SizedBox(height: 20),
               ListTile(
-                leading: const Icon(Icons.timer, color: Colors.deepPurpleAccent),
+                leading: const Icon(Icons.timer_outlined, color: Colors.deepPurpleAccent),
                 title: const Text("15 Minutes",
                     style: TextStyle(color: Colors.white)),
                 onTap: () {
@@ -262,7 +335,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.more_time, color: Colors.deepPurpleAccent),
+                leading: const Icon(Icons.more_time_rounded, color: Colors.deepPurpleAccent),
                 title: const Text("30 Minutes",
                     style: TextStyle(color: Colors.white)),
                 onTap: () {
@@ -272,7 +345,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
               ),
               // NEW: Custom Option
               ListTile(
-                leading: const Icon(Icons.tune, color: Colors.deepPurpleAccent),
+                leading: const Icon(Icons.tune_rounded, color: Colors.deepPurpleAccent),
                 title: const Text("Custom", style: TextStyle(color: Colors.white)),
                 onTap: () {
                   Navigator.pop(context); // Close the bottom menu
@@ -280,7 +353,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.timer_off, color: Colors.grey),
+                leading: const Icon(Icons.timer_off_rounded, color: Colors.grey),
                 title: const Text("Off", style: TextStyle(color: Colors.white)),
                 onTap: () {
                   AudioManager().setSleepTimer(0);

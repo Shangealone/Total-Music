@@ -21,7 +21,9 @@ class _FoldersScreenState extends State<FoldersScreen> {
   @override
   void initState() {
     super.initState();
-    _fetchFolders();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _fetchFolders();
+    });
   }
 
   Future<void> _fetchFolders() async {
@@ -68,7 +70,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -85,6 +87,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
                 child: CircularProgressIndicator(color: Colors.white),
               )
             : ListView.builder(
+                itemExtent: 75.0,
                 padding: const EdgeInsets.only(top: 100),
                 itemCount: _folders.length,
                 itemBuilder: (context, index) {
@@ -97,12 +100,12 @@ class _FoldersScreenState extends State<FoldersScreen> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.05),
+                      color: Colors.white.withValues(alpha: 0.05),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: ListTile(
                       leading: const Icon(
-                        Icons.folder,
+                        Icons.folder_rounded,
                         color: Colors.amber,
                         size: 40,
                       ),
@@ -163,7 +166,7 @@ class FolderDetailScreen extends StatelessWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -176,6 +179,7 @@ class FolderDetailScreen extends StatelessWidget {
           ),
         ),
         child: ListView.builder(
+          itemExtent: 75.0,
           padding: const EdgeInsets.only(top: 100, bottom: 20),
           itemCount: songs.length,
           itemBuilder: (context, index) {
@@ -183,7 +187,7 @@ class FolderDetailScreen extends StatelessWidget {
             return Container(
               margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.05),
+                color: Colors.white.withValues(alpha: 0.05),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: ListTile(
@@ -197,10 +201,10 @@ class FolderDetailScreen extends StatelessWidget {
                     width: 45,
                     height: 45,
                     decoration: BoxDecoration(
-                      color: Colors.deepPurpleAccent.withOpacity(0.5),
+                      color: Colors.deepPurpleAccent.withValues(alpha: 0.5),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.music_note, color: Colors.white),
+                    child: const Icon(Icons.music_note_rounded, color: Colors.white),
                   ),
                 ),
                 title: Text(

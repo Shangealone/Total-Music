@@ -26,7 +26,9 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _loadSongs();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadSongs();
+    });
   }
 
   Future<void> _loadSongs() async {
@@ -81,7 +83,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
           onPressed: () =>
               Navigator.pop(context, true), // Return 'true' to trigger refresh
         ),
@@ -106,6 +108,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                 ),
               )
             : ListView.builder(
+                itemExtent: 75.0,
                 padding: const EdgeInsets.only(top: 100, bottom: 20),
                 itemCount: _playlistSongs.length,
                 itemBuilder: (context, index) {
@@ -116,7 +119,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.05),
+                      color: Colors.white.withValues(alpha: 0.05),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: ListTile(
@@ -133,11 +136,11 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                             width: 45,
                             height: 45,
                             decoration: BoxDecoration(
-                              color: Colors.deepPurpleAccent.withOpacity(0.5),
+                              color: Colors.deepPurpleAccent.withValues(alpha: 0.5),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: const Icon(
-                              Icons.music_note,
+                              Icons.music_note_rounded,
                               color: Colors.white,
                             ),
                           ),

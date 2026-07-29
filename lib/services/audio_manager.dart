@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
@@ -19,6 +20,14 @@ class AudioManager {
   final ValueNotifier<SongModel?> currentSongNotifier = ValueNotifier(null);
   final ValueNotifier<int?> sleepTimerNotifier = ValueNotifier<int?>(null);
   
+  bool isMiniPlayerDismissed = false;
+
+  void dismissMiniPlayer() {
+    isMiniPlayerDismissed = true;
+    currentSongNotifier.value = null;
+    _player.stop();
+  }
+  
   Timer? _sleepTimer;
 
   AudioManager._internal() {
@@ -29,7 +38,15 @@ class AudioManager {
       },
     );
 
+    _player.playerStateStream.listen((state) {
+      if (state.playing && isMiniPlayerDismissed) {
+        isMiniPlayerDismissed = false;
+      }
+    });
+
     _player.currentIndexStream.listen((index) {
+      if (isMiniPlayerDismissed) return;
+
       final sequence = _player.sequence;
       
       if (sequence.isEmpty || index == null || index < 0 || index >= sequence.length) return;
@@ -66,6 +83,7 @@ class AudioManager {
   // --- PLAYBACK CONTROL ---
   
   Future<void> playSongList(List<SongModel> songs, int index) async {
+    isMiniPlayerDismissed = false;
     for (var song in songs) {
       _songCache[song.id.toString()] = song;
     }
@@ -86,6 +104,7 @@ class AudioManager {
 
   // Inserts the song immediately after the current song
   Future<void> playNext(SongModel song) async {
+    isMiniPlayerDismissed = false;
     _songCache[song.id.toString()] = song;
     if (_playlist == null) {
       await playSongList([song], 0);
@@ -99,6 +118,7 @@ class AudioManager {
 
   // Smart Add: Finds the end of the manual queue and inserts it there
   Future<void> addToQueue(SongModel song) async {
+    isMiniPlayerDismissed = false;
     _songCache[song.id.toString()] = song;
     if (_playlist == null) {
       await playSongList([song], 0);
@@ -147,12 +167,14 @@ class AudioManager {
   }
 
   Future<void> next() async {
+    isMiniPlayerDismissed = false;
     if (_playlist != null && _player.hasNext) {
       await _player.seekToNext();
     }
   }
 
   Future<void> previous() async {
+    isMiniPlayerDismissed = false;
     if (_playlist == null) return;
     if (_player.position.inSeconds > 3) {
       await _player.seek(Duration.zero);
@@ -181,11 +203,16 @@ class AudioManager {
   
   // Now accepts an `isManual` parameter and stores it in the extras map
   AudioSource _createAudioSource(SongModel song, {bool isManual = false}) {
-    final contentUri = Uri.parse("content://media/external/audio/media/${song.id}");
+    final bool fileExists = song.data.isNotEmpty && File(song.data).existsSync();
+    final Uri audioUri = fileExists
+        ? Uri.file(song.data)
+        : ((song.id > 0)
+            ? Uri.parse("content://media/external/audio/media/${song.id}")
+            : Uri.file(song.data));
     final artworkUri = Uri.parse("content://media/external/audio/albumart/${song.albumId}");
 
     return AudioSource.uri(
-      contentUri,
+      audioUri,
       tag: MediaItem(
         id: song.id.toString(),
         title: song.title,
@@ -196,6 +223,18 @@ class AudioManager {
         extras: {'isManual': isManual},
       ),
     );
+  }
+
+  SongModel createSongModelFromPath(String path, {String? title, String? artist}) {
+    final fileName = path.split('/').last.replaceAll(RegExp(r'\.(mp3|m4a|mp4)$'), '');
+    return SongModel({
+      '_id': -1 * path.hashCode.abs(),
+      '_data': path,
+      'title': title ?? fileName,
+      'artist': artist ?? 'Unknown Artist',
+      'album': 'YouTube Downloads',
+      'duration': 0,
+    });
   }
 
   SongModel? songFromTag(dynamic tag) {

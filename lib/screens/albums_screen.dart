@@ -2,26 +2,24 @@ import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import '../services/audio_manager.dart';
 import 'now_playing_screen.dart';
+import '../theme/app_theme.dart';
+import '../utils/responsive.dart';
 
 class AlbumsScreen extends StatelessWidget {
-  final OnAudioQuery _audioQuery = OnAudioQuery();
+  static final OnAudioQuery _audioQuery = OnAudioQuery();
 
-  AlbumsScreen({super.key});
+  const AlbumsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return CustomScrollView(
       slivers: [
-        const SliverToBoxAdapter(
+        SliverToBoxAdapter(
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
             child: Text(
               "Albums",
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
+              style: AppTheme.textTheme.displayMedium,
             ),
           ),
         ),
@@ -33,7 +31,7 @@ class AlbumsScreen extends StatelessWidget {
             ignoreCase: true,
           ),
           builder: (context, item) {
-            if (item.data == null || item.data!.isEmpty)
+            if (item.data == null || item.data!.isEmpty) {
               return const SliverToBoxAdapter(
                 child: Center(
                   child: Text(
@@ -42,20 +40,22 @@ class AlbumsScreen extends StatelessWidget {
                   ),
                 ),
               );
+            }
 
-            return SliverList(
+            return SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: Responsive.getGridCrossAxisCount(context, mobile: 1, tablet: 2, desktop: 3),
+                mainAxisExtent: 75,
+              ),
               delegate: SliverChildBuilderDelegate((context, index) {
                 final album = item.data![index];
-                return Container(
+                return AppTheme.buildGlassContainer(
                   margin: const EdgeInsets.symmetric(
                     horizontal: 16,
-                    vertical: 4,
+                    vertical: 5,
                   ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.05),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white.withOpacity(0.05)),
-                  ),
+                  borderRadius: 16,
+                  opacity: 0.05,
                   child: ListTile(
                     dense: true,
                     contentPadding: const EdgeInsets.symmetric(
@@ -72,28 +72,25 @@ class AlbumsScreen extends StatelessWidget {
                         width: 45,
                         height: 45,
                         decoration: BoxDecoration(
-                          color: Colors.deepPurpleAccent.withOpacity(0.5),
+                          color: Colors.deepPurpleAccent.withValues(alpha: 0.5),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: const Icon(Icons.album, color: Colors.white),
+                        child: const Icon(Icons.album_rounded, color: Colors.white),
                       ),
                     ),
                     title: Text(
                       album.album,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: AppTheme.textTheme.titleMedium?.copyWith(fontSize: 16),
                     ),
                     subtitle: Text(
                       album.artist ?? "Unknown",
-                      style: const TextStyle(color: Colors.grey, fontSize: 12),
+                      style: AppTheme.textTheme.bodyMedium,
                     ),
                     trailing: const Icon(
                       Icons.arrow_forward_ios,
-                      color: Colors.white30,
+                      color: AppTheme.textMuted,
                       size: 14,
                     ),
                     onTap: () {
@@ -126,18 +123,14 @@ class AlbumDetailScreen extends StatelessWidget {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: Text(album.album, style: const TextStyle(color: Colors.white)),
+        title: Text(album.album, style: AppTheme.textTheme.titleLarge),
         backgroundColor: Colors.transparent,
-        iconTheme: const IconThemeData(color: Colors.white),
+        iconTheme: const IconThemeData(color: AppTheme.textPrimary),
         elevation: 0,
       ),
       body: Container(
         decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF300040), Color(0xFF000000)],
-          ),
+          gradient: AppTheme.primaryGradient,
         ),
         child: FutureBuilder<List<SongModel>>(
           // Query songs by ALBUM_ID
@@ -146,25 +139,28 @@ class AlbumDetailScreen extends StatelessWidget {
             album.id,
           ),
           builder: (context, item) {
-            if (item.data == null || item.data!.isEmpty)
+            if (item.data == null || item.data!.isEmpty) {
               return const Center(
                 child: CircularProgressIndicator(color: Colors.white),
               );
+            }
 
-            return ListView.builder(
+            return GridView.builder(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: Responsive.getGridCrossAxisCount(context, mobile: 1, tablet: 2, desktop: 3),
+                mainAxisExtent: 75,
+              ),
               padding: const EdgeInsets.only(top: 100, bottom: 20),
               itemCount: item.data!.length,
               itemBuilder: (context, index) {
                 final song = item.data![index];
-                return Container(
+                return AppTheme.buildGlassContainer(
                   margin: const EdgeInsets.symmetric(
                     horizontal: 16,
-                    vertical: 4,
+                    vertical: 5,
                   ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.05),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  borderRadius: 12,
+                  opacity: 0.05,
                   child: ListTile(
                     leading: QueryArtworkWidget(
                       id: song.id,
@@ -176,12 +172,12 @@ class AlbumDetailScreen extends StatelessWidget {
                         width: 45,
                         height: 45,
                         decoration: BoxDecoration(
-                          color: Colors.deepPurpleAccent.withOpacity(0.5),
+                          color: AppTheme.accentPrimary.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: const Icon(
-                          Icons.music_note,
-                          color: Colors.white,
+                          Icons.music_note_rounded,
+                          color: AppTheme.accentPrimary,
                         ),
                       ),
                     ),
@@ -189,7 +185,7 @@ class AlbumDetailScreen extends StatelessWidget {
                       song.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white),
+                      style: AppTheme.textTheme.titleMedium?.copyWith(fontSize: 15),
                     ),
                     onTap: () {
                       AudioManager().playSongList(item.data!, index);

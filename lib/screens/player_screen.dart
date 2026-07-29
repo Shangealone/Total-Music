@@ -68,7 +68,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(
-            Icons.keyboard_arrow_down,
+            Icons.keyboard_arrow_down_rounded,
             color: Colors.white,
             size: 30,
           ),
@@ -77,7 +77,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         actions: [
           IconButton(
             icon: Icon(
-              _isFavorite ? Icons.favorite : Icons.favorite_border,
+              _isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
               color: _isFavorite ? Colors.deepPurpleAccent : Colors.white,
               size: 28,
             ),
@@ -109,38 +109,40 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 children: [
                   const SizedBox(height: 60),
                   // HERO ANIMATION END (Flies to this spot)
-                  Hero(
-                    tag: 'artwork_${displaySong.id}',
-                    child: AspectRatio(
-                      aspectRatio: 1, // Square artwork looks more modern
-                      child: Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.5),
-                              blurRadius: 30,
-                              offset: const Offset(0, 15),
-                            ),
-                          ],
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(20),
-                          child: QueryArtworkWidget(
-                            id: displaySong.id,
-                            type: ArtworkType.AUDIO,
-                            size: 1000,
-                            quality: 100,
-                            artworkQuality:
-                                FilterQuality.high, // HD Quality here
-                            artworkFit: BoxFit.cover,
-                            keepOldArtwork: true,
-                            nullArtworkWidget: Container(
-                              color: Colors.white.withOpacity(0.1),
-                              child: const Icon(
-                                Icons.music_note,
-                                size: 120,
-                                color: Colors.white54,
+                  RepaintBoundary(
+                    child: Hero(
+                      tag: 'artwork_${displaySong.id}',
+                      child: AspectRatio(
+                        aspectRatio: 1, // Square artwork looks more modern
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(20),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.5),
+                                blurRadius: 30,
+                                offset: const Offset(0, 15),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(20),
+                            child: QueryArtworkWidget(
+                              id: displaySong.id,
+                              type: ArtworkType.AUDIO,
+                              size: 1000,
+                              quality: 100,
+                              artworkQuality:
+                                  FilterQuality.high, // HD Quality here
+                              artworkFit: BoxFit.cover,
+                              keepOldArtwork: true,
+                              nullArtworkWidget: Container(
+                                color: Colors.white.withValues(alpha: 0.1),
+                                child: const Icon(
+                                  Icons.music_note_rounded,
+                                  size: 120,
+                                  color: Colors.white54,
+                                ),
                               ),
                             ),
                           ),
@@ -151,31 +153,33 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   const SizedBox(height: 50),
 
                   // Title & Artist
-                  Column(
-                    children: [
-                      Text(
-                        displaySong.title,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 26,
-                          fontWeight: FontWeight.bold,
+                  RepaintBoundary(
+                    child: Column(
+                      children: [
+                        Text(
+                          displaySong.title,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 26,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        displaySong.artist ?? "Unknown Artist",
-                        style: TextStyle(
-                          color: Colors.grey[400],
-                          fontSize: 18,
-                          fontWeight: FontWeight.w500,
+                        const SizedBox(height: 8),
+                        Text(
+                          displaySong.artist ?? "Unknown Artist",
+                          style: TextStyle(
+                            color: Colors.grey[400],
+                            fontSize: 18,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 40),
 
@@ -190,8 +194,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             positionData?.bufferedPosition ?? Duration.zero,
                         total: positionData?.duration ?? Duration.zero,
                         progressBarColor: Colors.deepPurpleAccent,
-                        baseBarColor: Colors.white.withOpacity(0.1),
-                        bufferedBarColor: Colors.white.withOpacity(0.1),
+                        baseBarColor: Colors.white.withValues(alpha: 0.1),
+                        bufferedBarColor: Colors.white.withValues(alpha: 0.1),
                         thumbColor: Colors.white,
                         barHeight: 4.0,
                         thumbRadius: 6.0,

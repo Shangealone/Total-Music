@@ -19,7 +19,9 @@ class _RecentlyPlayedScreenState extends State<RecentlyPlayedScreen> {
   @override
   void initState() {
     super.initState();
-    _loadHistory();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadHistory();
+    });
   }
 
   Future<void> _loadHistory() async {
@@ -63,7 +65,7 @@ class _RecentlyPlayedScreenState extends State<RecentlyPlayedScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -87,6 +89,7 @@ class _RecentlyPlayedScreenState extends State<RecentlyPlayedScreen> {
                 ),
               )
             : ListView.builder(
+                itemExtent: 75.0,
                 padding: const EdgeInsets.only(top: 100, bottom: 20),
                 itemCount: _historySongs.length,
                 itemBuilder: (context, index) {
@@ -97,7 +100,7 @@ class _RecentlyPlayedScreenState extends State<RecentlyPlayedScreen> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.05),
+                      color: Colors.white.withValues(alpha: 0.05),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: ListTile(
@@ -111,7 +114,7 @@ class _RecentlyPlayedScreenState extends State<RecentlyPlayedScreen> {
                           width: 45,
                           height: 45,
                           decoration: BoxDecoration(
-                            color: Colors.deepPurpleAccent.withOpacity(0.5),
+                            color: Colors.deepPurpleAccent.withValues(alpha: 0.5),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: const Icon(

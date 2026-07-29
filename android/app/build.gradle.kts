@@ -9,8 +9,8 @@ android {
     // Updated to 36 to satisfy sqflite and shared_preferences
     compileSdk = 36 
     
-    // Using the NDK version requested by your build logs
-    ndkVersion = "27.0.12077973" 
+    // Updated to the exact version requested by the jni plugin
+    ndkVersion = "28.2.13676358" 
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

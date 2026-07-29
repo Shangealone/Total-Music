@@ -19,7 +19,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   @override
   void initState() {
     super.initState();
-    _loadFavorites();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadFavorites();
+    });
   }
 
   Future<void> _loadFavorites() async {
@@ -57,7 +59,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -74,6 +76,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
             : _favoriteSongs.isEmpty
             ? const Center(child: Text("No favorites yet", style: TextStyle(color: Colors.white54)))
             : ListView.builder(
+                itemExtent: 75.0,
                 padding: const EdgeInsets.only(top: 100, bottom: 20),
                 itemCount: _favoriteSongs.length,
                 itemBuilder: (context, index) {
@@ -81,7 +84,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   return Container(
                     margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.05),
+                      color: Colors.white.withValues(alpha: 0.05),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: ListTile(
@@ -95,10 +98,10 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                           width: 45,
                           height: 45,
                           decoration: BoxDecoration(
-                            color: Colors.deepPurpleAccent.withOpacity(0.5),
+                            color: Colors.deepPurpleAccent.withValues(alpha: 0.5),
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: const Icon(Icons.favorite, color: Colors.white, size: 24),
+                          child: const Icon(Icons.favorite_rounded, color: Colors.white, size: 24),
                         ),
                       ),
                       title: Text(

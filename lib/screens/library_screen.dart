@@ -4,6 +4,7 @@ import 'recently_played_screen.dart';
 import 'favorites_screen.dart';
 import 'folders_screen.dart';
 import 'artists_screen.dart'; // Imported Artists Screen here
+import '../theme/app_theme.dart';
 
 class LibraryScreen extends StatelessWidget {
   final VoidCallback onRecentlyAddedPressed;
@@ -15,19 +16,19 @@ class LibraryScreen extends StatelessWidget {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E1E),
-        title: const Text(
+        backgroundColor: AppTheme.backgroundLight,
+        title: Text(
           "New Playlist",
-          style: TextStyle(color: Colors.white),
+          style: AppTheme.textTheme.titleLarge,
         ),
         content: TextField(
           controller: controller,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(
+          style: AppTheme.textTheme.bodyLarge,
+          decoration: InputDecoration(
             hintText: "Enter name",
-            hintStyle: TextStyle(color: Colors.white54),
-            enabledBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: Colors.deepPurpleAccent),
+            hintStyle: AppTheme.textTheme.bodyLarge?.copyWith(color: AppTheme.textMuted),
+            enabledBorder: const UnderlineInputBorder(
+              borderSide: BorderSide(color: AppTheme.accentPrimary),
             ),
           ),
         ),
@@ -37,9 +38,9 @@ class LibraryScreen extends StatelessWidget {
             onPressed: () => Navigator.pop(context),
           ),
           TextButton(
-            child: const Text(
+            child: Text(
               "Create",
-              style: TextStyle(color: Colors.deepPurpleAccent),
+              style: AppTheme.textTheme.labelLarge?.copyWith(color: AppTheme.accentPrimary),
             ),
             onPressed: () async {
               if (controller.text.isNotEmpty) {
@@ -59,24 +60,23 @@ class LibraryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 800),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
           // Header Padding
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
             child: Text(
               "Library",
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
+              style: AppTheme.textTheme.displayMedium,
             ),
           ),
 
           // 1. My Favorites
-          _buildLibraryButton(context, Icons.favorite, "My Favorites", () {
+          _buildLibraryButton(context, Icons.favorite_rounded, "My Favorites", () {
             Navigator.push(
               context,
               MaterialPageRoute(builder: (context) => const FavoritesScreen()),
@@ -115,7 +115,7 @@ class LibraryScreen extends StatelessWidget {
           ),
 
           // 6. Folders
-          _buildLibraryButton(context, Icons.folder, "Folders", () {
+          _buildLibraryButton(context, Icons.folder_rounded, "Folders", () {
             Navigator.push(
               context,
               MaterialPageRoute(builder: (context) => const FoldersScreen()),
@@ -126,7 +126,7 @@ class LibraryScreen extends StatelessWidget {
           const SizedBox(height: 100),
         ],
       ),
-    );
+    )));
   }
 
   Widget _buildLibraryButton(
@@ -135,40 +135,33 @@ class LibraryScreen extends StatelessWidget {
     String title,
     VoidCallback onTap,
   ) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(12), 
-        border: Border.all(color: Colors.white.withOpacity(0.05)),
-      ),
+    return AppTheme.buildGlassContainer(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+      borderRadius: 16,
+      opacity: 0.05,
       child: ListTile(
         onTap: onTap,
         dense: true, 
-        contentPadding: const EdgeInsets.only(
-          left: 12,
-          right: 12,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 4,
         ), 
         leading: Container(
           width: 45,
           height: 45,
           decoration: BoxDecoration(
-            color: Colors.deepPurpleAccent.withOpacity(0.2),
-            borderRadius: BorderRadius.circular(8), 
+            color: AppTheme.accentPrimary.withValues(alpha: 0.2),
+            borderRadius: BorderRadius.circular(12), 
           ),
-          child: Icon(icon, color: Colors.deepPurpleAccent, size: 24),
+          child: Icon(icon, color: AppTheme.accentPrimary, size: 24),
         ),
         title: Text(
           title,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-          ),
+          style: AppTheme.textTheme.titleMedium?.copyWith(fontSize: 16),
         ),
         trailing: const Icon(
           Icons.arrow_forward_ios,
-          color: Colors.white30,
+          color: AppTheme.textMuted,
           size: 14,
         ),
       ),

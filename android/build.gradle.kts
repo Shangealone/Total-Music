@@ -5,10 +5,7 @@ allprojects {
     }
 }
 
-val newBuildDir: Directory =
-    rootProject.layout.buildDirectory
-        .dir("../../build")
-        .get()
+val newBuildDir: Directory = rootProject.layout.buildDirectory.dir("../../build").get()
 rootProject.layout.buildDirectory.value(newBuildDir)
 
 subprojects {
@@ -16,14 +13,26 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
 
-// FIX MOVED HERE: Must happen BEFORE the project evaluates
 subprojects {
-    afterEvaluate {
-        if (plugins.hasPlugin("com.android.library")) {
-            val android = extensions.getByName("android") as com.android.build.gradle.LibraryExtension
-            if (android.namespace == null) {
-                android.namespace = project.group.toString()
+    plugins.withId("com.android.library") {
+        val androidExt = extensions.getByType(com.android.build.gradle.LibraryExtension::class.java)
+        if (androidExt.namespace == null) {
+            val manifestFile = file("src/main/AndroidManifest.xml")
+            var pkgName: String? = null
+            if (manifestFile.exists()) {
+                val manifestContent = manifestFile.readText()
+                val match = Regex("""package\s*=\s*"([^"]+)"""").find(manifestContent)
+                if (match != null) {
+                    pkgName = match.groupValues[1]
+                }
             }
+            androidExt.namespace = pkgName ?: "com.plugin.${name.replace('-', '_')}"
+        }
+    }
+    plugins.withId("com.android.application") {
+        val androidExt = extensions.getByType(com.android.build.gradle.AppExtension::class.java)
+        if (androidExt.namespace == null) {
+            androidExt.namespace = "com.app.${name.replace('-', '_')}"
         }
     }
 }
