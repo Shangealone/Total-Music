@@ -1,3 +1,5 @@
+import '../services/music_library.dart';
+import '../widgets/cached_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import '../services/audio_manager.dart';
@@ -12,7 +14,6 @@ class FavoritesScreen extends StatefulWidget {
 }
 
 class _FavoritesScreenState extends State<FavoritesScreen> {
-  final OnAudioQuery _audioQuery = OnAudioQuery();
   List<SongModel> _favoriteSongs = [];
   bool _isLoading = true;
 
@@ -26,8 +27,13 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
 
   Future<void> _loadFavorites() async {
     List<int> favIds = await PlaylistService.getFavorites();
+    if (favIds.isEmpty) {
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
+    final favoriteIds = favIds.toSet();
 
-    List<SongModel> allSongs = await _audioQuery.querySongs(
+    List<SongModel> allSongs = await MusicLibrary.instance.querySongs(
       sortType: null,
       orderType: OrderType.ASC_OR_SMALLER,
       uriType: UriType.EXTERNAL,
@@ -36,11 +42,12 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
 
     List<SongModel> matchedSongs = [];
     for (var song in allSongs) {
-      if (favIds.contains(song.id)) {
+      if (favoriteIds.contains(song.id)) {
         matchedSongs.add(song);
       }
     }
 
+    if (!mounted) return;
     setState(() {
       _favoriteSongs = matchedSongs;
       _isLoading = false;
@@ -72,9 +79,16 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           ),
         ),
         child: _isLoading
-            ? const Center(child: CircularProgressIndicator(color: Colors.white))
+            ? const Center(
+                child: CircularProgressIndicator(color: Colors.white),
+              )
             : _favoriteSongs.isEmpty
-            ? const Center(child: Text("No favorites yet", style: TextStyle(color: Colors.white54)))
+            ? const Center(
+                child: Text(
+                  "No favorites yet",
+                  style: TextStyle(color: Colors.white54),
+                ),
+              )
             : ListView.builder(
                 itemExtent: 75.0,
                 padding: const EdgeInsets.only(top: 100, bottom: 20),
@@ -82,13 +96,16 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                 itemBuilder: (context, index) {
                   final song = _favoriteSongs[index];
                   return Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.05),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: ListTile(
-                      leading: QueryArtworkWidget(
+                      leading: CachedArtwork(
                         id: song.id,
                         type: ArtworkType.AUDIO,
                         artworkWidth: 45,
@@ -98,16 +115,25 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                           width: 45,
                           height: 45,
                           decoration: BoxDecoration(
-                            color: Colors.deepPurpleAccent.withValues(alpha: 0.5),
+                            color: Colors.deepPurpleAccent.withValues(
+                              alpha: 0.5,
+                            ),
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: const Icon(Icons.favorite_rounded, color: Colors.white, size: 24),
+                          child: const Icon(
+                            Icons.favorite_rounded,
+                            color: Colors.white,
+                            size: 24,
+                          ),
                         ),
                       ),
                       title: Text(
                         song.title,
                         maxLines: 1,
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       subtitle: Text(
                         song.artist ?? "Unknown",
@@ -118,7 +144,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                         AudioManager().playSongList(_favoriteSongs, index);
                         Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
+                          MaterialPageRoute(
+                            builder: (_) => const NowPlayingScreen(),
+                          ),
                         );
                       },
                     ),

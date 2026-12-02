@@ -1,3 +1,4 @@
+import '../widgets/cached_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:audio_video_progress_bar/audio_video_progress_bar.dart';
@@ -7,7 +8,7 @@ import '../services/audio_manager.dart';
 import '../services/playlist_service.dart';
 import '../models/position_data.dart';
 import '../widgets/controls.dart';
-import '../widgets/visualizer_widget.dart'; 
+import '../widgets/visualizer_widget.dart';
 import '../theme/app_theme.dart';
 import '../utils/responsive.dart';
 import 'dart:ui';
@@ -42,7 +43,12 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     final song = AudioManager().currentSongNotifier.value ?? widget.songToPlay;
     if (song != null) {
       bool isFav = await PlaylistService.isFavorite(song.id);
-      if (mounted) setState(() => _isFavorite = isFav);
+      if (mounted &&
+          (AudioManager().currentSongNotifier.value ?? widget.songToPlay)?.id ==
+              song.id &&
+          _isFavorite != isFav) {
+        setState(() => _isFavorite = isFav);
+      }
     }
   }
 
@@ -50,11 +56,15 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     final song = AudioManager().currentSongNotifier.value ?? widget.songToPlay;
     if (song != null) {
       bool newStatus = await PlaylistService.toggleFavorite(song.id);
-      setState(() => _isFavorite = newStatus);
+      if (mounted &&
+          (AudioManager().currentSongNotifier.value ?? widget.songToPlay)?.id ==
+              song.id) {
+        setState(() => _isFavorite = newStatus);
+      }
     }
   }
 
-  Stream<PositionData> get _positionDataStream =>
+  late final Stream<PositionData> _positionDataStream =
       Rx.combineLatest3<Duration, Duration, Duration?, PositionData>(
         _audioPlayer.positionStream,
         _audioPlayer.bufferedPositionStream,
@@ -81,7 +91,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         actions: [
           IconButton(
             icon: Icon(
-              _isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              _isFavorite
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
               color: _isFavorite ? Colors.deepPurpleAccent : Colors.white,
               size: 28,
             ),
@@ -89,7 +101,11 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           ),
           // --- THE SLEEP TIMER ICON ---
           IconButton(
-            icon: const Icon(Icons.timer_outlined, color: Colors.white, size: 28),
+            icon: const Icon(
+              Icons.timer_outlined,
+              color: Colors.white,
+              size: 28,
+            ),
             onPressed: () => _showSleepTimerDialog(context),
           ),
           const SizedBox(width: 16),
@@ -103,25 +119,36 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
               valueListenable: AudioManager().currentSongNotifier,
               builder: (context, song, child) {
                 final displaySong = song ?? widget.songToPlay;
-                if (displaySong == null) return Container(decoration: const BoxDecoration(gradient: AppTheme.primaryGradient));
-                
+                if (displaySong == null) {
+                  return Container(
+                    decoration: const BoxDecoration(
+                      gradient: AppTheme.primaryGradient,
+                    ),
+                  );
+                }
+
                 return RepaintBoundary(
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      QueryArtworkWidget(
-                        id: displaySong.id,
-                        type: ArtworkType.AUDIO,
-                        artworkFit: BoxFit.cover,
-                        size: 1000,
-                        quality: 100,
-                        nullArtworkWidget: Container(decoration: const BoxDecoration(gradient: AppTheme.primaryGradient)),
-                      ),
-                      BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 40.0, sigmaY: 40.0),
-                        child: Container(
-                          color: AppTheme.backgroundDark.withValues(alpha: 0.6), // Darken the blur
+                      ImageFiltered(
+                        imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+                        child: CachedArtwork(
+                          id: displaySong.id,
+                          type: ArtworkType.AUDIO,
+                          artworkFit: BoxFit.cover,
+                          size: 150,
+                          nullArtworkWidget: Container(
+                            decoration: const BoxDecoration(
+                              gradient: AppTheme.primaryGradient,
+                            ),
+                          ),
                         ),
+                      ),
+                      Container(
+                        color: AppTheme.backgroundDark.withValues(
+                          alpha: 0.6,
+                        ), // Darken the blur
                       ),
                     ],
                   ),
@@ -129,7 +156,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
               },
             ),
           ),
-          
+
           // Main Content
           SafeArea(
             child: ValueListenableBuilder<SongModel?>(
@@ -152,7 +179,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                   child: Hero(
                     tag: 'artwork_${displaySong.id}',
                     child: AspectRatio(
-                      aspectRatio: 1, 
+                      aspectRatio: 1,
                       child: Container(
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(30),
@@ -166,16 +193,16 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(30),
-                          child: QueryArtworkWidget(
+                          child: CachedArtwork(
                             id: displaySong.id,
                             type: ArtworkType.AUDIO,
-                            size: 1000,
-                            quality: 100,
+                            size: 600,
                             artworkQuality: FilterQuality.high,
                             artworkFit: BoxFit.cover,
-                            keepOldArtwork: true,
                             nullArtworkWidget: Container(
-                              color: AppTheme.backgroundLight.withValues(alpha: 0.5),
+                              color: AppTheme.backgroundLight.withValues(
+                                alpha: 0.5,
+                              ),
                               child: const Icon(
                                 Icons.music_note_rounded,
                                 size: 120,
@@ -195,7 +222,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                     children: [
                       Text(
                         displaySong.title,
-                        style: AppTheme.textTheme.displayMedium?.copyWith(fontSize: 26),
+                        style: AppTheme.textTheme.displayMedium?.copyWith(
+                          fontSize: 26,
+                        ),
                         textAlign: TextAlign.center,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -203,7 +232,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       const SizedBox(height: 8),
                       Text(
                         displaySong.artist ?? "Unknown Artist",
-                        style: AppTheme.textTheme.titleMedium?.copyWith(color: AppTheme.textSecondary),
+                        style: AppTheme.textTheme.titleMedium?.copyWith(
+                          color: AppTheme.textSecondary,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -226,7 +257,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       thumbColor: Colors.white,
                       barHeight: 5.0,
                       thumbRadius: 7.0,
-                      timeLabelTextStyle: AppTheme.textTheme.labelLarge?.copyWith(color: AppTheme.textSecondary),
+                      timeLabelTextStyle: AppTheme.textTheme.labelLarge
+                          ?.copyWith(color: AppTheme.textSecondary),
                       onSeek: _audioPlayer.seek,
                     );
                   },
@@ -240,9 +272,13 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                     builder: (context, constraints) {
                       return SingleChildScrollView(
                         child: ConstrainedBox(
-                          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                          constraints: BoxConstraints(
+                            minHeight: constraints.maxHeight,
+                          ),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 25.0),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 25.0,
+                            ),
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
@@ -312,32 +348,46 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       context: context,
       backgroundColor: const Color(0xFF1A1A1A),
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+      ),
       builder: (context) {
         return Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text("Sleep Timer",
-                  style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white)),
+              const Text(
+                "Sleep Timer",
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
               const SizedBox(height: 20),
               ListTile(
-                leading: const Icon(Icons.timer_outlined, color: Colors.deepPurpleAccent),
-                title: const Text("15 Minutes",
-                    style: TextStyle(color: Colors.white)),
+                leading: const Icon(
+                  Icons.timer_outlined,
+                  color: Colors.deepPurpleAccent,
+                ),
+                title: const Text(
+                  "15 Minutes",
+                  style: TextStyle(color: Colors.white),
+                ),
                 onTap: () {
                   AudioManager().setSleepTimer(15);
                   Navigator.pop(context);
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.more_time_rounded, color: Colors.deepPurpleAccent),
-                title: const Text("30 Minutes",
-                    style: TextStyle(color: Colors.white)),
+                leading: const Icon(
+                  Icons.more_time_rounded,
+                  color: Colors.deepPurpleAccent,
+                ),
+                title: const Text(
+                  "30 Minutes",
+                  style: TextStyle(color: Colors.white),
+                ),
                 onTap: () {
                   AudioManager().setSleepTimer(30);
                   Navigator.pop(context);
@@ -345,15 +395,24 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
               ),
               // NEW: Custom Option
               ListTile(
-                leading: const Icon(Icons.tune_rounded, color: Colors.deepPurpleAccent),
-                title: const Text("Custom", style: TextStyle(color: Colors.white)),
+                leading: const Icon(
+                  Icons.tune_rounded,
+                  color: Colors.deepPurpleAccent,
+                ),
+                title: const Text(
+                  "Custom",
+                  style: TextStyle(color: Colors.white),
+                ),
                 onTap: () {
                   Navigator.pop(context); // Close the bottom menu
                   _showCustomTimeDialog(context); // Open the custom time pop-up
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.timer_off_rounded, color: Colors.grey),
+                leading: const Icon(
+                  Icons.timer_off_rounded,
+                  color: Colors.grey,
+                ),
                 title: const Text("Off", style: TextStyle(color: Colors.white)),
                 onTap: () {
                   AudioManager().setSleepTimer(0);
@@ -377,14 +436,16 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       builder: (context) {
         return AlertDialog(
           backgroundColor: const Color(0xFF1E1E1E),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
           title: const Text(
             "Custom Sleep Timer",
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
           ),
           content: TextField(
             controller: controller,
-            keyboardType: TextInputType.number, 
+            keyboardType: TextInputType.number,
             style: const TextStyle(color: Colors.white, fontSize: 18),
             decoration: const InputDecoration(
               hintText: "Enter minutes...",
@@ -406,9 +467,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
               onPressed: () {
                 final int? minutes = int.tryParse(controller.text);
                 if (minutes != null && minutes > 0) {
-                  AudioManager().setSleepTimer(minutes); 
-                  Navigator.pop(context); 
-                  
+                  AudioManager().setSleepTimer(minutes);
+                  Navigator.pop(context);
+
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text("Sleep timer set for $minutes minutes"),
@@ -418,8 +479,13 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                   );
                 }
               },
-              child: const Text("Set Timer", 
-                  style: TextStyle(color: Colors.deepPurpleAccent, fontWeight: FontWeight.bold)),
+              child: const Text(
+                "Set Timer",
+                style: TextStyle(
+                  color: Colors.deepPurpleAccent,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ],
         );

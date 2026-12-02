@@ -1,3 +1,5 @@
+import '../services/music_library.dart';
+import '../widgets/cached_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import '../services/audio_manager.dart';
@@ -12,7 +14,6 @@ class ArtistsScreen extends StatefulWidget {
 }
 
 class _ArtistsScreenState extends State<ArtistsScreen> {
-  final OnAudioQuery _audioQuery = OnAudioQuery();
   bool _isSearching = false;
   String _searchQuery = "";
   final TextEditingController _searchController = TextEditingController();
@@ -36,12 +37,22 @@ class _ArtistsScreenState extends State<ArtistsScreen> {
 
   Widget _buildHighlightedText(String text, TextStyle? baseStyle) {
     if (!_isSearching || _searchQuery.isEmpty) {
-      return Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: baseStyle);
+      return Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: baseStyle,
+      );
     }
     final query = _searchQuery.toLowerCase();
     final lowerText = text.toLowerCase();
     if (!lowerText.contains(query)) {
-      return Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: baseStyle);
+      return Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: baseStyle,
+      );
     }
 
     final List<TextSpan> spans = [];
@@ -55,15 +66,24 @@ class _ArtistsScreenState extends State<ArtistsScreen> {
         break;
       }
       if (index > start) {
-        spans.add(TextSpan(text: text.substring(start, index), style: baseStyle));
+        spans.add(
+          TextSpan(text: text.substring(start, index), style: baseStyle),
+        );
       }
-      spans.add(TextSpan(
-        text: text.substring(index, index + query.length),
-        style: baseStyle?.copyWith(
-          color: AppTheme.accentPrimary,
-          fontWeight: FontWeight.bold,
-        ) ?? const TextStyle(color: AppTheme.accentPrimary, fontWeight: FontWeight.bold),
-      ));
+      spans.add(
+        TextSpan(
+          text: text.substring(index, index + query.length),
+          style:
+              baseStyle?.copyWith(
+                color: AppTheme.accentPrimary,
+                fontWeight: FontWeight.bold,
+              ) ??
+              const TextStyle(
+                color: AppTheme.accentPrimary,
+                fontWeight: FontWeight.bold,
+              ),
+        ),
+      );
       start = index + query.length;
     }
 
@@ -97,7 +117,10 @@ class _ArtistsScreenState extends State<ArtistsScreen> {
               )
             : const Text(
                 "Artists",
-                style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
               ),
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -133,7 +156,7 @@ class _ArtistsScreenState extends State<ArtistsScreen> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
             FutureBuilder<List<ArtistModel>>(
-              future: _audioQuery.queryArtists(
+              future: MusicLibrary.instance.queryArtists(
                 sortType: ArtistSortType.ARTIST,
                 orderType: OrderType.ASC_OR_SMALLER,
                 uriType: UriType.EXTERNAL,
@@ -158,11 +181,22 @@ class _ArtistsScreenState extends State<ArtistsScreen> {
                 if (_searchQuery.isEmpty) {
                   artists = item.data!;
                 } else {
-                  final startsWithList = item.data!.where((artist) =>
-                      artist.artist.toLowerCase().startsWith(_searchQuery)).toList();
-                  final containsList = item.data!.where((artist) =>
-                      !artist.artist.toLowerCase().startsWith(_searchQuery) &&
-                      artist.artist.toLowerCase().contains(_searchQuery)).toList();
+                  final startsWithList = item.data!
+                      .where(
+                        (artist) => artist.artist.toLowerCase().startsWith(
+                          _searchQuery,
+                        ),
+                      )
+                      .toList();
+                  final containsList = item.data!
+                      .where(
+                        (artist) =>
+                            !artist.artist.toLowerCase().startsWith(
+                              _searchQuery,
+                            ) &&
+                            artist.artist.toLowerCase().contains(_searchQuery),
+                      )
+                      .toList();
                   artists = [...startsWithList, ...containsList];
                 }
 
@@ -193,19 +227,28 @@ class _ArtistsScreenState extends State<ArtistsScreen> {
                         decoration: BoxDecoration(
                           color: Colors.white.withValues(alpha: 0.05),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.05),
+                          ),
                         ),
                         child: ListTile(
                           dense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                          ),
                           leading: Container(
                             width: 45,
                             height: 45,
                             decoration: BoxDecoration(
-                              color: Colors.deepPurpleAccent.withValues(alpha: 0.2),
+                              color: Colors.deepPurpleAccent.withValues(
+                                alpha: 0.2,
+                              ),
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: const Icon(Icons.person, color: Colors.white),
+                            child: const Icon(
+                              Icons.person,
+                              color: Colors.white,
+                            ),
                           ),
                           title: _buildHighlightedText(
                             artist.artist,
@@ -216,7 +259,10 @@ class _ArtistsScreenState extends State<ArtistsScreen> {
                           ),
                           subtitle: Text(
                             "${artist.numberOfTracks} Songs",
-                            style: const TextStyle(color: Colors.grey, fontSize: 12),
+                            style: const TextStyle(
+                              color: Colors.grey,
+                              fontSize: 12,
+                            ),
                           ),
                           trailing: const Icon(
                             Icons.arrow_forward_ios,
@@ -271,7 +317,7 @@ class ArtistDetailScreen extends StatelessWidget {
           ),
         ),
         child: FutureBuilder<List<SongModel>>(
-          future: OnAudioQuery().queryAudiosFrom(
+          future: MusicLibrary.instance.queryAudiosFrom(
             AudiosFromType.ARTIST_ID,
             artist.id,
           ),
@@ -298,7 +344,7 @@ class ArtistDetailScreen extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: ListTile(
-                    leading: QueryArtworkWidget(
+                    leading: CachedArtwork(
                       id: song.id,
                       type: ArtworkType.AUDIO,
                       artworkWidth: 45,

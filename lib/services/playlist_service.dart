@@ -26,6 +26,13 @@ class PlaylistService {
 
   // Add a song ID to a specific playlist
   static Future<void> addSongToPlaylist(String playlistName, int songId) async {
+    await addSongsToPlaylist(playlistName, [songId]);
+  }
+
+  static Future<void> addSongsToPlaylist(
+    String playlistName,
+    Iterable<int> songIds,
+  ) async {
     final prefs = await SharedPreferences.getInstance();
     Map<String, dynamic> playlists = jsonDecode(
       prefs.getString(_playlistsKey) ?? '{}',
@@ -33,8 +40,10 @@ class PlaylistService {
 
     if (playlists.containsKey(playlistName)) {
       List<dynamic> songs = playlists[playlistName];
-      if (!songs.contains(songId)) {
-        songs.add(songId);
+      final knownIds = songs.toSet();
+      final additions = songIds.where((id) => knownIds.add(id)).toList();
+      if (additions.isNotEmpty) {
+        songs.addAll(additions);
         await prefs.setString(_playlistsKey, jsonEncode(playlists));
       }
     }
@@ -89,6 +98,7 @@ class PlaylistService {
   static Future<void> addSongToHistory(int songId) async {
     final prefs = await SharedPreferences.getInstance();
     List<String> history = prefs.getStringList(_historyKey) ?? [];
+    if (history.isNotEmpty && history.first == songId.toString()) return;
 
     // Remove if already exists (so we can move it to the top)
     history.remove(songId.toString());

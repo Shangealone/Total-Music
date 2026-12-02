@@ -1,3 +1,5 @@
+import '../services/music_library.dart';
+import '../widgets/cached_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import '../services/audio_manager.dart';
@@ -6,8 +8,6 @@ import '../theme/app_theme.dart';
 import '../utils/responsive.dart';
 
 class AlbumsScreen extends StatelessWidget {
-  static final OnAudioQuery _audioQuery = OnAudioQuery();
-
   const AlbumsScreen({super.key});
 
   @override
@@ -17,14 +17,11 @@ class AlbumsScreen extends StatelessWidget {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-            child: Text(
-              "Albums",
-              style: AppTheme.textTheme.displayMedium,
-            ),
+            child: Text("Albums", style: AppTheme.textTheme.displayMedium),
           ),
         ),
         FutureBuilder<List<AlbumModel>>(
-          future: _audioQuery.queryAlbums(
+          future: MusicLibrary.instance.queryAlbums(
             sortType: AlbumSortType.ALBUM,
             orderType: OrderType.ASC_OR_SMALLER,
             uriType: UriType.EXTERNAL,
@@ -44,7 +41,12 @@ class AlbumsScreen extends StatelessWidget {
 
             return SliverGrid(
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: Responsive.getGridCrossAxisCount(context, mobile: 1, tablet: 2, desktop: 3),
+                crossAxisCount: Responsive.getGridCrossAxisCount(
+                  context,
+                  mobile: 1,
+                  tablet: 2,
+                  desktop: 3,
+                ),
                 mainAxisExtent: 75,
               ),
               delegate: SliverChildBuilderDelegate((context, index) {
@@ -62,7 +64,7 @@ class AlbumsScreen extends StatelessWidget {
                       horizontal: 12,
                       vertical: 4,
                     ),
-                    leading: QueryArtworkWidget(
+                    leading: CachedArtwork(
                       id: album.id,
                       type: ArtworkType.ALBUM, // Fetch Album Art
                       artworkWidth: 45,
@@ -75,14 +77,19 @@ class AlbumsScreen extends StatelessWidget {
                           color: Colors.deepPurpleAccent.withValues(alpha: 0.5),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: const Icon(Icons.album_rounded, color: Colors.white),
+                        child: const Icon(
+                          Icons.album_rounded,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                     title: Text(
                       album.album,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTheme.textTheme.titleMedium?.copyWith(fontSize: 16),
+                      style: AppTheme.textTheme.titleMedium?.copyWith(
+                        fontSize: 16,
+                      ),
                     ),
                     subtitle: Text(
                       album.artist ?? "Unknown",
@@ -129,12 +136,10 @@ class AlbumDetailScreen extends StatelessWidget {
         elevation: 0,
       ),
       body: Container(
-        decoration: const BoxDecoration(
-          gradient: AppTheme.primaryGradient,
-        ),
+        decoration: const BoxDecoration(gradient: AppTheme.primaryGradient),
         child: FutureBuilder<List<SongModel>>(
           // Query songs by ALBUM_ID
-          future: OnAudioQuery().queryAudiosFrom(
+          future: MusicLibrary.instance.queryAudiosFrom(
             AudiosFromType.ALBUM_ID,
             album.id,
           ),
@@ -147,7 +152,12 @@ class AlbumDetailScreen extends StatelessWidget {
 
             return GridView.builder(
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: Responsive.getGridCrossAxisCount(context, mobile: 1, tablet: 2, desktop: 3),
+                crossAxisCount: Responsive.getGridCrossAxisCount(
+                  context,
+                  mobile: 1,
+                  tablet: 2,
+                  desktop: 3,
+                ),
                 mainAxisExtent: 75,
               ),
               padding: const EdgeInsets.only(top: 100, bottom: 20),
@@ -162,7 +172,7 @@ class AlbumDetailScreen extends StatelessWidget {
                   borderRadius: 12,
                   opacity: 0.05,
                   child: ListTile(
-                    leading: QueryArtworkWidget(
+                    leading: CachedArtwork(
                       id: song.id,
                       type: ArtworkType.AUDIO,
                       artworkWidth: 45,
@@ -185,7 +195,9 @@ class AlbumDetailScreen extends StatelessWidget {
                       song.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTheme.textTheme.titleMedium?.copyWith(fontSize: 15),
+                      style: AppTheme.textTheme.titleMedium?.copyWith(
+                        fontSize: 15,
+                      ),
                     ),
                     onTap: () {
                       AudioManager().playSongList(item.data!, index);

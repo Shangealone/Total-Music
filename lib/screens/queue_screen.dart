@@ -1,3 +1,4 @@
+import '../widgets/cached_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:on_audio_query/on_audio_query.dart';
@@ -5,7 +6,8 @@ import '../services/audio_manager.dart';
 import '../theme/app_theme.dart';
 
 class QueueScreen extends StatefulWidget {
-  const QueueScreen({super.key});
+  const QueueScreen({super.key, this.audioManager});
+  final AudioManager? audioManager;
 
   @override
   State<QueueScreen> createState() => _QueueScreenState();
@@ -13,10 +15,21 @@ class QueueScreen extends StatefulWidget {
 
 class _QueueScreenState extends State<QueueScreen> {
   bool isQueueExpanded = false;
+  AudioManager get _manager => widget.audioManager ?? AudioManager();
+  // Native playback events also report unchanged queue state. Only rebuild
+  // this page when its displayed sequence or current item actually changes.
+  late final Stream<SequenceState> _queueStates = _manager
+      .player
+      .sequenceStateStream
+      .distinct(
+        (previous, next) =>
+            identical(previous.sequence, next.sequence) &&
+            previous.currentIndex == next.currentIndex,
+      );
 
   @override
   Widget build(BuildContext context) {
-    final manager = AudioManager();
+    final manager = _manager;
     final player = manager.player;
 
     return Scaffold(
@@ -30,15 +43,15 @@ class _QueueScreenState extends State<QueueScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    "Queue",
-                    style: AppTheme.textTheme.displayMedium,
-                  ),
+                  Text("Queue", style: AppTheme.textTheme.displayMedium),
                   const SizedBox(height: 20),
 
                   // CONTROLS ROW
                   AppTheme.buildGlassContainer(
-                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 10,
+                      horizontal: 10,
+                    ),
                     borderRadius: 16,
                     opacity: 0.1,
                     child: Row(
@@ -49,14 +62,21 @@ class _QueueScreenState extends State<QueueScreen> {
                           builder: (context, snapshot) {
                             final isShuffle = snapshot.data ?? false;
                             return IconButton(
-                              icon: Icon(Icons.shuffle_rounded,
-                                  color: isShuffle ? AppTheme.accentPrimary : AppTheme.textPrimary),
+                              icon: Icon(
+                                Icons.shuffle_rounded,
+                                color: isShuffle
+                                    ? AppTheme.accentPrimary
+                                    : AppTheme.textPrimary,
+                              ),
                               onPressed: manager.toggleShuffle,
                             );
                           },
                         ),
                         IconButton(
-                          icon: const Icon(Icons.skip_previous_rounded, color: Colors.white),
+                          icon: const Icon(
+                            Icons.skip_previous_rounded,
+                            color: Colors.white,
+                          ),
                           onPressed: manager.previous,
                         ),
                         StreamBuilder<PlayerState>(
@@ -65,25 +85,39 @@ class _QueueScreenState extends State<QueueScreen> {
                             final playing = snapshot.data?.playing ?? false;
                             return Container(
                               decoration: const BoxDecoration(
-                                  shape: BoxShape.circle, color: AppTheme.accentPrimary),
+                                shape: BoxShape.circle,
+                                color: AppTheme.accentPrimary,
+                              ),
                               child: IconButton(
-                                icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                    color: AppTheme.textPrimary),
-                                onPressed: () => playing ? player.pause() : player.play(),
+                                icon: Icon(
+                                  playing
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  color: AppTheme.textPrimary,
+                                ),
+                                onPressed: () =>
+                                    playing ? player.pause() : player.play(),
                               ),
                             );
                           },
                         ),
                         IconButton(
-                          icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
+                          icon: const Icon(
+                            Icons.skip_next_rounded,
+                            color: Colors.white,
+                          ),
                           onPressed: manager.next,
                         ),
                         StreamBuilder<LoopMode>(
                           stream: player.loopModeStream,
                           builder: (context, snapshot) {
                             final loopMode = snapshot.data ?? LoopMode.off;
-                            var color = loopMode == LoopMode.off ? AppTheme.textPrimary : AppTheme.accentPrimary;
-                            var icon = loopMode == LoopMode.one ? Icons.repeat_one_rounded : Icons.repeat_rounded;
+                            var color = loopMode == LoopMode.off
+                                ? AppTheme.textPrimary
+                                : AppTheme.accentPrimary;
+                            var icon = loopMode == LoopMode.one
+                                ? Icons.repeat_one_rounded
+                                : Icons.repeat_rounded;
                             return IconButton(
                               icon: Icon(icon, color: color),
                               onPressed: manager.cycleLoopMode,
@@ -99,14 +133,17 @@ class _QueueScreenState extends State<QueueScreen> {
 
             // --- QUEUE LIST ---
             Expanded(
-              child: StreamBuilder<SequenceState?>(
-                stream: player.sequenceStateStream,
+              child: StreamBuilder<SequenceState>(
+                stream: _queueStates,
+                initialData: player.sequenceState,
                 builder: (context, snapshot) {
                   final state = snapshot.data;
                   if (state == null || state.sequence.isEmpty) {
                     return const Center(
-                      child: Text("Queue is empty",
-                          style: TextStyle(color: Colors.white54)),
+                      child: Text(
+                        "Queue is empty",
+                        style: TextStyle(color: Colors.white54),
+                      ),
                     );
                   }
 
@@ -116,8 +153,11 @@ class _QueueScreenState extends State<QueueScreen> {
                   SongModel? getSong(dynamic tag) => manager.songFromTag(tag);
 
                   final currentSong = getSong(sequence[currentIndex].tag);
-                  final allNextUp = sequence.skip(currentIndex + 1).toList();
-                  final nextUpList = isQueueExpanded ? allNextUp.take(20).toList() : allNextUp.take(5).toList();
+                  final nextUpCount = sequence.length - currentIndex - 1;
+                  final nextUpList = sequence
+                      .skip(currentIndex + 1)
+                      .take(isQueueExpanded ? 20 : 5)
+                      .toList();
 
                   return Center(
                     child: ConstrainedBox(
@@ -127,12 +167,16 @@ class _QueueScreenState extends State<QueueScreen> {
                         children: [
                           if (currentSong != null) ...[
                             const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 10,
+                              ),
                               child: Text(
                                 "Now Playing",
                                 style: TextStyle(
-                                    color: Colors.deepPurpleAccent,
-                                    fontWeight: FontWeight.bold),
+                                  color: Colors.deepPurpleAccent,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
                             _buildQueueTile(currentSong, isPlaying: true),
@@ -142,12 +186,19 @@ class _QueueScreenState extends State<QueueScreen> {
 
                           if (nextUpList.isNotEmpty) ...[
                             const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 10,
+                              ),
                               child: Row(
                                 children: [
-                                  Text("Next Up",
-                                      style: TextStyle(
-                                          color: Colors.grey, fontWeight: FontWeight.bold)),
+                                  Text(
+                                    "Next Up",
+                                    style: TextStyle(
+                                      color: Colors.grey,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                                   Spacer(),
                                 ],
                               ),
@@ -155,7 +206,8 @@ class _QueueScreenState extends State<QueueScreen> {
                             ...nextUpList.asMap().entries.map((entry) {
                               final int relativeIndex = entry.key;
                               final item = entry.value;
-                              final int absoluteIndex = currentIndex + 1 + relativeIndex;
+                              final int absoluteIndex =
+                                  currentIndex + 1 + relativeIndex;
 
                               final song = getSong(item.tag);
                               if (song == null) return const SizedBox.shrink();
@@ -168,14 +220,20 @@ class _QueueScreenState extends State<QueueScreen> {
                                 child: _buildQueueTile(song, isPlaying: false),
                               );
                             }),
-                            if (allNextUp.length > 5) ...[
+                            if (nextUpCount > 5) ...[
                               const SizedBox(height: 16),
                               Center(
                                 child: TextButton.icon(
                                   style: TextButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                                    backgroundColor: AppTheme.accentPrimary.withValues(alpha: 0.15),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 24,
+                                      vertical: 12,
+                                    ),
+                                    backgroundColor: AppTheme.accentPrimary
+                                        .withValues(alpha: 0.15),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(24),
+                                    ),
                                   ),
                                   onPressed: () {
                                     setState(() {
@@ -183,7 +241,9 @@ class _QueueScreenState extends State<QueueScreen> {
                                     });
                                   },
                                   icon: Icon(
-                                    isQueueExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                                    isQueueExpanded
+                                        ? Icons.expand_less_rounded
+                                        : Icons.expand_more_rounded,
                                     color: AppTheme.accentPrimary,
                                   ),
                                   label: Text(
@@ -218,7 +278,7 @@ class _QueueScreenState extends State<QueueScreen> {
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 12),
         dense: true,
-        leading: QueryArtworkWidget(
+        leading: CachedArtwork(
           id: song.id,
           type: ArtworkType.AUDIO,
           artworkWidth: 45,
@@ -227,8 +287,10 @@ class _QueueScreenState extends State<QueueScreen> {
           nullArtworkWidget: Container(
             width: 45,
             height: 45,
-            decoration:
-                BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(8)),
+            decoration: BoxDecoration(
+              color: Colors.white10,
+              borderRadius: BorderRadius.circular(8),
+            ),
             child: const Icon(Icons.music_note_rounded, color: Colors.white),
           ),
         ),
@@ -248,7 +310,11 @@ class _QueueScreenState extends State<QueueScreen> {
           style: AppTheme.textTheme.bodyMedium,
         ),
         trailing: isPlaying
-            ? const Icon(Icons.graphic_eq_rounded, color: AppTheme.accentPrimary, size: 20)
+            ? const Icon(
+                Icons.graphic_eq_rounded,
+                color: AppTheme.accentPrimary,
+                size: 20,
+              )
             : null,
       ),
     );
@@ -266,7 +332,8 @@ class _LongPressPopDeleteTile extends StatefulWidget {
   });
 
   @override
-  State<_LongPressPopDeleteTile> createState() => _LongPressPopDeleteTileState();
+  State<_LongPressPopDeleteTile> createState() =>
+      _LongPressPopDeleteTileState();
 }
 
 class _LongPressPopDeleteTileState extends State<_LongPressPopDeleteTile>
@@ -305,10 +372,7 @@ class _LongPressPopDeleteTileState extends State<_LongPressPopDeleteTile>
     return GestureDetector(
       onLongPress: _handleLongPress,
       behavior: HitTestBehavior.opaque,
-      child: ScaleTransition(
-        scale: _scaleAnimation,
-        child: widget.child,
-      ),
+      child: ScaleTransition(scale: _scaleAnimation, child: widget.child),
     );
   }
 }

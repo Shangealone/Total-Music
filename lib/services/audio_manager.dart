@@ -5,13 +5,19 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import 'playlist_service.dart';
+import 'song_artwork_cache.dart';
 
 class AudioManager {
   static final AudioManager _instance = AudioManager._internal();
   factory AudioManager() => _instance;
+  @visibleForTesting
+  factory AudioManager.withPlayer(AudioPlayer player) =>
+      AudioManager._internal(player: player);
 
-  final AudioPlayer _player = AudioPlayer();
-  ConcatenatingAudioSource? _playlist;
+  final AudioPlayer _player;
+  bool _hasPlaylist = false;
+  List<SongModel>? _activeSongList;
+  int _playRequest = 0;
 
   // Cache to prevent MethodChannel crashes when passing objects to native OS
   final Map<String, SongModel> _songCache = {};
@@ -19,7 +25,7 @@ class AudioManager {
   // Notifiers for UI to listen to
   final ValueNotifier<SongModel?> currentSongNotifier = ValueNotifier(null);
   final ValueNotifier<int?> sleepTimerNotifier = ValueNotifier<int?>(null);
-  
+
   bool isMiniPlayerDismissed = false;
 
   void dismissMiniPlayer() {
@@ -27,10 +33,11 @@ class AudioManager {
     currentSongNotifier.value = null;
     _player.stop();
   }
-  
+
   Timer? _sleepTimer;
 
-  AudioManager._internal() {
+  AudioManager._internal({AudioPlayer? player})
+    : _player = player ?? AudioPlayer() {
     _player.playbackEventStream.listen(
       (event) {},
       onError: (Object e, StackTrace stackTrace) {
@@ -48,15 +55,21 @@ class AudioManager {
       if (isMiniPlayerDismissed) return;
 
       final sequence = _player.sequence;
-      
-      if (sequence.isEmpty || index == null || index < 0 || index >= sequence.length) return;
+
+      if (sequence.isEmpty ||
+          index == null ||
+          index < 0 ||
+          index >= sequence.length) {
+        return;
+      }
 
       final source = sequence[index];
       final song = songFromTag(source.tag);
-      
+
       if (song != null) {
+        final previousId = currentSongNotifier.value?.id;
         currentSongNotifier.value = song;
-        PlaylistService.addSongToHistory(song.id);
+        if (previousId != song.id) PlaylistService.addSongToHistory(song.id);
       }
     });
   }
@@ -70,9 +83,9 @@ class AudioManager {
       sleepTimerNotifier.value = null;
       return;
     }
-    
+
     sleepTimerNotifier.value = minutes;
-    
+
     _sleepTimer = Timer(Duration(minutes: minutes), () {
       _player.pause();
       sleepTimerNotifier.value = null;
@@ -81,24 +94,43 @@ class AudioManager {
   }
 
   // --- PLAYBACK CONTROL ---
-  
+
   Future<void> playSongList(List<SongModel> songs, int index) async {
+    if (songs.isEmpty || index < 0 || index >= songs.length) return;
+    final request = ++_playRequest;
     isMiniPlayerDismissed = false;
+    if (listEquals(_activeSongList, songs) && _hasPlaylist) {
+      await _player.seek(Duration.zero, index: index);
+      if (request == _playRequest) unawaited(_startPlayback());
+      return;
+    }
+    _activeSongList = null;
+    _songCache.clear();
     for (var song in songs) {
       _songCache[song.id.toString()] = song;
     }
 
-    // Natural playlist songs are NOT tagged as manual
-    _playlist = ConcatenatingAudioSource(
-      useLazyPreparation: true,
-      children: songs.map((s) => _createAudioSource(s, isManual: false)).toList(),
-    );
-    
     try {
-      await _player.setAudioSource(_playlist!, initialIndex: index);
-      await _player.play();
+      await _player.setAudioSources(
+        songs.map((song) => _createAudioSource(song)).toList(),
+        initialIndex: index,
+      );
+      _hasPlaylist = true;
+      if (request == _playRequest) {
+        _activeSongList = List.of(songs);
+        unawaited(_startPlayback());
+      }
     } catch (e) {
+      if (request == _playRequest) _activeSongList = null;
       debugPrint("PLAYBACK ERROR: $e");
+    }
+  }
+
+  Future<void> _startPlayback() async {
+    try {
+      await _player.play();
+    } catch (error) {
+      debugPrint('PLAYBACK ERROR: $error');
     }
   }
 
@@ -106,30 +138,40 @@ class AudioManager {
   Future<void> playNext(SongModel song) async {
     isMiniPlayerDismissed = false;
     _songCache[song.id.toString()] = song;
-    if (_playlist == null) {
+    if (!_hasPlaylist) {
       await playSongList([song], 0);
       return;
     }
     final currentIndex = _player.currentIndex ?? 0;
-    
+
     // Tag this as a manual insertion
-    await _playlist!.insert(currentIndex + 1, _createAudioSource(song, isManual: true));
+    _activeSongList = null;
+    await _player.insertAudioSource(
+      currentIndex + 1,
+      _createAudioSource(song, isManual: true),
+    );
   }
 
   // Smart Add: Finds the end of the manual queue and inserts it there
-  Future<void> addToQueue(SongModel song) async {
+  Future<void> addToQueue(SongModel song) => addSongsToQueue([song]);
+
+  Future<void> addSongsToQueue(List<SongModel> songs) async {
+    if (songs.isEmpty) return;
     isMiniPlayerDismissed = false;
-    _songCache[song.id.toString()] = song;
-    if (_playlist == null) {
-      await playSongList([song], 0);
+    if (!_hasPlaylist) {
+      await playSongList(songs, 0);
       return;
     }
+    for (final song in songs) {
+      _songCache[song.id.toString()] = song;
+    }
+    _activeSongList = null;
 
-    final sequence = _player.sequence;  
+    final sequence = _player.sequence;
     final currentIndex = _player.currentIndex ?? 0;
-    
+
     int insertIndex = currentIndex + 1;
-    
+
     // Scan ahead to bypass already manually queued songs
     while (insertIndex < sequence.length) {
       final item = sequence[insertIndex].tag as MediaItem;
@@ -141,26 +183,31 @@ class AudioManager {
     }
 
     // Tag this as a manual insertion and put it at the found index
-    await _playlist!.insert(insertIndex, _createAudioSource(song, isManual: true));
+    await _player.insertAudioSources(
+      insertIndex,
+      songs.map((song) => _createAudioSource(song, isManual: true)).toList(),
+    );
   }
 
   Future<void> removeFromQueue(int index) async {
-    if (_playlist != null && index < _playlist!.length) {
-      await _playlist!.removeAt(index);
+    if (_hasPlaylist && index >= 0 && index < _player.sequence.length) {
+      _activeSongList = null;
+      await _player.removeAudioSourceAt(index);
     }
   }
 
   // Smart Clear: Now ONLY removes songs you manually queued!
   Future<void> clearNextUp() async {
-    if (_playlist != null) {
+    if (_hasPlaylist) {
       final sequence = _player.sequence;
       final currentIndex = _player.currentIndex ?? 0;
-      
+
       // Go backwards so indices don't shift while deleting
       for (int i = sequence.length - 1; i > currentIndex; i--) {
         final item = sequence[i].tag as MediaItem;
         if (item.extras?['isManual'] == true) {
-          await _playlist!.removeAt(i);
+          _activeSongList = null;
+          await _player.removeAudioSourceAt(i);
         }
       }
     }
@@ -168,14 +215,14 @@ class AudioManager {
 
   Future<void> next() async {
     isMiniPlayerDismissed = false;
-    if (_playlist != null && _player.hasNext) {
+    if (_hasPlaylist && _player.hasNext) {
       await _player.seekToNext();
     }
   }
 
   Future<void> previous() async {
     isMiniPlayerDismissed = false;
-    if (_playlist == null) return;
+    if (!_hasPlaylist) return;
     if (_player.position.inSeconds > 3) {
       await _player.seek(Duration.zero);
     } else if (_player.hasPrevious) {
@@ -184,14 +231,14 @@ class AudioManager {
   }
 
   void toggleShuffle() async {
-    if (_playlist != null && _playlist!.length > 1) {
+    if (_hasPlaylist && _player.sequence.length > 1) {
       final enable = !_player.shuffleModeEnabled;
       await _player.setShuffleModeEnabled(enable);
     }
   }
 
   void cycleLoopMode() async {
-    if (_playlist == null) return;
+    if (!_hasPlaylist) return;
     final current = _player.loopMode;
     final nextMode = current == LoopMode.off
         ? LoopMode.all
@@ -200,16 +247,18 @@ class AudioManager {
   }
 
   // --- INTERNAL HELPERS ---
-  
+
   // Now accepts an `isManual` parameter and stores it in the extras map
   AudioSource _createAudioSource(SongModel song, {bool isManual = false}) {
-    final bool fileExists = song.data.isNotEmpty && File(song.data).existsSync();
-    final Uri audioUri = fileExists
-        ? Uri.file(song.data)
-        : ((song.id > 0)
-            ? Uri.parse("content://media/external/audio/media/${song.id}")
-            : Uri.file(song.data));
-    final artworkUri = Uri.parse("content://media/external/audio/albumart/${song.albumId}");
+    // MediaStore URIs work with scoped storage and avoid a blocking filesystem
+    // lookup for every song when a large playlist is created.
+    final Uri audioUri =
+        (Platform.isAndroid && song.id > 0) || song.data.isEmpty
+        ? Uri.parse("content://media/external/audio/media/${song.id}")
+        : Uri.file(song.data);
+    final artworkUri = song.albumId == null
+        ? null
+        : Uri.parse("content://media/external/audio/albumart/${song.albumId}");
 
     return AudioSource.uri(
       audioUri,
@@ -225,10 +274,18 @@ class AudioManager {
     );
   }
 
-  SongModel createSongModelFromPath(String path, {String? title, String? artist}) {
-    final fileName = path.split('/').last.replaceAll(RegExp(r'\.(mp3|m4a|mp4)$'), '');
+  SongModel createSongModelFromPath(
+    String path, {
+    String? title,
+    String? artist,
+  }) {
+    final fileName = path
+        .split('/')
+        .last
+        .replaceAll(RegExp(r'\.(mp3|m4a|mp4)$'), '');
+    final id = SongArtworkCache.registerPath(path);
     return SongModel({
-      '_id': -1 * path.hashCode.abs(),
+      '_id': id,
       '_data': path,
       'title': title ?? fileName,
       'artist': artist ?? 'Unknown Artist',

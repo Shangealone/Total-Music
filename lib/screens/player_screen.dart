@@ -1,3 +1,4 @@
+import '../widgets/cached_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:audio_video_progress_bar/audio_video_progress_bar.dart';
@@ -38,7 +39,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final song = AudioManager().currentSongNotifier.value ?? widget.songToPlay;
     if (song != null) {
       bool isFav = await PlaylistService.isFavorite(song.id);
-      if (mounted) setState(() => _isFavorite = isFav);
+      if (mounted &&
+          (AudioManager().currentSongNotifier.value ?? widget.songToPlay)?.id ==
+              song.id &&
+          _isFavorite != isFav) {
+        setState(() => _isFavorite = isFav);
+      }
     }
   }
 
@@ -46,11 +52,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final song = AudioManager().currentSongNotifier.value ?? widget.songToPlay;
     if (song != null) {
       bool newStatus = await PlaylistService.toggleFavorite(song.id);
-      setState(() => _isFavorite = newStatus);
+      if (mounted &&
+          (AudioManager().currentSongNotifier.value ?? widget.songToPlay)?.id ==
+              song.id) {
+        setState(() => _isFavorite = newStatus);
+      }
     }
   }
 
-  Stream<PositionData> get _positionDataStream =>
+  late final Stream<PositionData> _positionDataStream =
       Rx.combineLatest3<Duration, Duration, Duration?, PositionData>(
         _audioPlayer.positionStream,
         _audioPlayer.bufferedPositionStream,
@@ -77,7 +87,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
         actions: [
           IconButton(
             icon: Icon(
-              _isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              _isFavorite
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
               color: _isFavorite ? Colors.deepPurpleAccent : Colors.white,
               size: 28,
             ),
@@ -127,15 +139,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           ),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(20),
-                            child: QueryArtworkWidget(
+                            child: CachedArtwork(
                               id: displaySong.id,
                               type: ArtworkType.AUDIO,
                               size: 1000,
-                              quality: 100,
                               artworkQuality:
                                   FilterQuality.high, // HD Quality here
                               artworkFit: BoxFit.cover,
-                              keepOldArtwork: true,
                               nullArtworkWidget: Container(
                                 color: Colors.white.withValues(alpha: 0.1),
                                 child: const Icon(

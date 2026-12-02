@@ -32,6 +32,8 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+/.tools/
+/tool/youtube_sabr/node_modules/
 
 # Symbolication related
 app.*.symbols

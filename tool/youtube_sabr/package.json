@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "googlevideo": "4.1.1"
+  }
+}

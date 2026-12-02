@@ -22,6 +22,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
 
   Future<void> _loadPlaylists() async {
     final data = await PlaylistService.getPlaylists();
+    if (!mounted) return;
     setState(() {
       _playlists = data;
     });
@@ -62,7 +63,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
               if (controller.text.isNotEmpty) {
                 await PlaylistService.createPlaylist(controller.text);
                 _loadPlaylists();
-                if (mounted) Navigator.pop(context);
+                if (context.mounted) Navigator.pop(context);
               }
             },
           ),
@@ -100,7 +101,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
               await PlaylistService.deletePlaylist(playlistName);
               // 2. Refresh UI
               _loadPlaylists();
-              if (mounted) Navigator.pop(context);
+              if (context.mounted) Navigator.pop(context);
             },
           ),
         ],

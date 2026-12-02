@@ -1,3 +1,5 @@
+import '../services/music_library.dart';
+import '../widgets/cached_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import '../services/audio_manager.dart';
@@ -12,7 +14,6 @@ class RecentlyPlayedScreen extends StatefulWidget {
 }
 
 class _RecentlyPlayedScreenState extends State<RecentlyPlayedScreen> {
-  final OnAudioQuery _audioQuery = OnAudioQuery();
   List<SongModel> _historySongs = [];
   bool _isLoading = true;
 
@@ -27,9 +28,13 @@ class _RecentlyPlayedScreenState extends State<RecentlyPlayedScreen> {
   Future<void> _loadHistory() async {
     // 1. Get IDs from storage
     List<int> historyIds = await PlaylistService.getRecentlyPlayed();
+    if (historyIds.isEmpty) {
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
 
     // 2. Get ALL songs from device
-    List<SongModel> allSongs = await _audioQuery.querySongs(
+    List<SongModel> allSongs = await MusicLibrary.instance.querySongs(
       sortType: null,
       orderType: OrderType.ASC_OR_SMALLER,
       uriType: UriType.EXTERNAL,
@@ -38,15 +43,13 @@ class _RecentlyPlayedScreenState extends State<RecentlyPlayedScreen> {
 
     // 3. Filter and Sort based on History Order
     List<SongModel> matchedSongs = [];
+    final songsById = {for (final song in allSongs) song.id: song};
     for (var id in historyIds) {
-      try {
-        final song = allSongs.firstWhere((s) => s.id == id);
-        matchedSongs.add(song);
-      } catch (e) {
-        // Song might have been deleted from phone
-      }
+      final song = songsById[id];
+      if (song != null) matchedSongs.add(song);
     }
 
+    if (!mounted) return;
     setState(() {
       _historySongs = matchedSongs;
       _isLoading = false;
@@ -104,7 +107,7 @@ class _RecentlyPlayedScreenState extends State<RecentlyPlayedScreen> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: ListTile(
-                      leading: QueryArtworkWidget(
+                      leading: CachedArtwork(
                         id: song.id,
                         type: ArtworkType.AUDIO,
                         artworkWidth: 45,
@@ -114,7 +117,9 @@ class _RecentlyPlayedScreenState extends State<RecentlyPlayedScreen> {
                           width: 45,
                           height: 45,
                           decoration: BoxDecoration(
-                            color: Colors.deepPurpleAccent.withValues(alpha: 0.5),
+                            color: Colors.deepPurpleAccent.withValues(
+                              alpha: 0.5,
+                            ),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: const Icon(

@@ -1,3 +1,5 @@
+import '../services/music_library.dart';
+import '../widgets/cached_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import 'dart:io'; // For parsing paths
@@ -12,10 +14,9 @@ class FoldersScreen extends StatefulWidget {
 }
 
 class _FoldersScreenState extends State<FoldersScreen> {
-  final OnAudioQuery _audioQuery = OnAudioQuery();
-
   // Map of "Folder Name" -> List of Songs inside it
   Map<String, List<SongModel>> _folders = {};
+  List<String> _folderNames = [];
   bool _isLoading = true;
 
   @override
@@ -28,7 +29,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
 
   Future<void> _fetchFolders() async {
     // Get all songs
-    List<SongModel> allSongs = await _audioQuery.querySongs(
+    List<SongModel> allSongs = await MusicLibrary.instance.querySongs(
       sortType: SongSortType.TITLE,
       orderType: OrderType.ASC_OR_SMALLER,
       uriType: UriType.EXTERNAL,
@@ -52,8 +53,10 @@ class _FoldersScreenState extends State<FoldersScreen> {
       tempFolders[folderName]!.add(song);
     }
 
+    if (!mounted) return;
     setState(() {
       _folders = tempFolders;
+      _folderNames = tempFolders.keys.toList();
       _isLoading = false;
     });
   }
@@ -91,7 +94,7 @@ class _FoldersScreenState extends State<FoldersScreen> {
                 padding: const EdgeInsets.only(top: 100),
                 itemCount: _folders.length,
                 itemBuilder: (context, index) {
-                  String folderName = _folders.keys.elementAt(index);
+                  String folderName = _folderNames[index];
                   List<SongModel> songsInFolder = _folders[folderName]!;
 
                   return Container(
@@ -191,7 +194,7 @@ class FolderDetailScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: ListTile(
-                leading: QueryArtworkWidget(
+                leading: CachedArtwork(
                   id: song.id,
                   type: ArtworkType.AUDIO,
                   artworkWidth: 45,
@@ -204,7 +207,10 @@ class FolderDetailScreen extends StatelessWidget {
                       color: Colors.deepPurpleAccent.withValues(alpha: 0.5),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.music_note_rounded, color: Colors.white),
+                    child: const Icon(
+                      Icons.music_note_rounded,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
                 title: Text(
@@ -217,9 +223,7 @@ class FolderDetailScreen extends StatelessWidget {
                   AudioManager().playSongList(songs, index);
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) => const NowPlayingScreen(),
-                    ),
+                    MaterialPageRoute(builder: (_) => const NowPlayingScreen()),
                   );
                 },
               ),

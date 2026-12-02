@@ -9,7 +9,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  cupertino_icons: ^1.0.8
   just_audio: ^0.10.5
   just_audio_background: ^0.0.1-beta.17
   on_audio_query: ^2.9.0
@@ -17,16 +16,15 @@ dependencies:
   rxdart: ^0.28.0
   permission_handler: ^12.0.1
   shared_preferences: ^2.5.4
-  audio_visualizer: ^1.1.0 
   youtube_explode_dart: ^3.1.0
-  youtube_player_iframe: ^6.0.0 # THE FINAL FIX
   youtube_player_flutter: ^9.0.1
-  google_fonts: ^8.2.0
-  palette_generator: ^0.3.3+7
+  flutter_inappwebview: ^6.1.5
+  crypto: ^3.0.7
   ffmpeg_kit_flutter_new: ^4.5.2
   path_provider: ^2.1.1
   audiotags: ^1.4.1
   http: ^1.2.0
+  http_parser: ^4.1.2
   cached_network_image: ^3.4.1
 
 dev_dependencies:
@@ -41,6 +39,21 @@ flutter:
   assets:
     - assets/icon.png
     - assets/TrenchCrusade.png
+    - assets/fonts/OFL.txt
+    - assets/youtube_playback_bridge.js
+    - assets/youtube_sabr.js
+    - assets/licenses/googlevideo.txt
+    - assets/licenses/protobuf-es.txt
+    - assets/licenses/protobuf-google.txt
+  fonts:
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/Outfit-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Outfit-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Outfit-Bold.ttf
+          weight: 700
 
 flutter_launcher_icons:
   android: "ic_launcher"

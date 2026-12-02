@@ -1,3 +1,5 @@
+import '../services/music_library.dart';
+import '../widgets/cached_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import '../services/audio_manager.dart';
@@ -19,7 +21,6 @@ class PlaylistDetailScreen extends StatefulWidget {
 }
 
 class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
-  final OnAudioQuery _audioQuery = OnAudioQuery();
   List<SongModel> _playlistSongs = [];
   bool _isLoading = true;
 
@@ -32,8 +33,13 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   }
 
   Future<void> _loadSongs() async {
+    if (widget.songIds.isEmpty) {
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
+    final playlistIds = widget.songIds.toSet();
     // 1. Get ALL songs from phone
-    List<SongModel> allSongs = await _audioQuery.querySongs(
+    List<SongModel> allSongs = await MusicLibrary.instance.querySongs(
       sortType: null,
       orderType: OrderType.ASC_OR_SMALLER,
       uriType: UriType.EXTERNAL,
@@ -43,11 +49,12 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
     // 2. Filter to keep only songs that match our Playlist IDs
     List<SongModel> matchedSongs = [];
     for (var song in allSongs) {
-      if (widget.songIds.contains(song.id)) {
+      if (playlistIds.contains(song.id)) {
         matchedSongs.add(song);
       }
     }
 
+    if (!mounted) return;
     setState(() {
       _playlistSongs = matchedSongs;
       _isLoading = false;
@@ -57,6 +64,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   // Remove song logic
   void _removeSong(int songId) async {
     await PlaylistService.removeSongFromPlaylist(widget.playlistName, songId);
+    if (!mounted) return;
     // Remove locally from UI to reflect change instantly
     setState(() {
       _playlistSongs.removeWhere((s) => s.id == songId);
@@ -126,7 +134,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                       contentPadding: const EdgeInsets.only(left: 12, right: 8),
                       leading: ClipRRect(
                         borderRadius: BorderRadius.circular(8),
-                        child: QueryArtworkWidget(
+                        child: CachedArtwork(
                           id: song.id,
                           type: ArtworkType.AUDIO,
                           artworkWidth: 45,
@@ -136,7 +144,9 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                             width: 45,
                             height: 45,
                             decoration: BoxDecoration(
-                              color: Colors.deepPurpleAccent.withValues(alpha: 0.5),
+                              color: Colors.deepPurpleAccent.withValues(
+                                alpha: 0.5,
+                              ),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: const Icon(
